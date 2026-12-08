@@ -1,0 +1,89 @@
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "extends": ["./checks/biome-base.jsonc"],
+  // package.json and the lockfile are npm's to write.
+  "files": { "includes": ["src/**", "checks/**", "test/**", "scripts/**"] },
+  // Each area imports only the areas below it: math nothing, sdk the maths, ui and net both, side by side, features all four.
+  "overrides": [
+    {
+      "includes": ["src/math/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["../sdk/**", "../ui/**", "../net/**", "../features/**"],
+                    "message": "math imports nothing outside math."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/sdk/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["../net/**", "../ui/**", "../features/**"],
+                    "message": "sdk sits below net, ui and features, so it never imports them."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/ui/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["../net/**", "../features/**"],
+                    "message": "ui sits beside net and below features, so it imports neither."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/net/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["../ui/**", "../features/**"],
+                    "message": "net sits beside ui and below features, so it imports neither."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,86 @@
+---
+name: build-a-low-poly-landscape
+description: "Use when making an outdoor low-poly landscape: big simple faces, mesas, paths and props for detail."
+metadata:
+  sdk-checked: "4.0.37"
+  sdk-checked-on: "2026-12-08"
+---
+
+# Build a low-poly landscape
+
+## Low-poly landscapes
+
+- A heightfield is for walkable ground only. Cliffs, hills and anything out of bounds are separate meshes with a few big
+  faces (prisms with a grassy cap, a ridge strip for far mountains): a grid fine enough to draw a steep face splits it into
+  rows of upright slivers, and a striped wall reads worse than a plain one. Big faces are also what keeps such worlds fast.
+- Keep heightfield cells near-square everywhere the eye reaches; rows much longer than their columns smear slopes into
+  slanted slivers. Jitter interior vertices by about a fifth of a cell so faces break up irregularly.
+- Level a path last, after every other flattened patch (pads, plazas): a patch's easing reaches past its own edge, and
+  applied after the path it tilts the road across its width. Anything that stands at a road's edge (a sign, a build menu)
+  gets its own level shoulder cut into any bank there: with cells a couple of metres wide, a bank begins rising right at
+  the edge row and buries whatever stands a metre past it.
+- Colour a face by what it is (path, ground, bank), never by a slope threshold on a surface that crosses it back and forth:
+  a hillside near the threshold stripes. Where a slope does choose the cover (grass or bare soil on a bank), a face within
+  about 10 degrees of the threshold takes the cover most of its neighbours have, or a lone grass face sits in a soil bank.
+- Line the grid up with the long straight edges of a path, a cell the width of the path's half-width, so the edges fall on
+  rows; snap only points within just under half a cell of a curved edge, or neighbouring points fold faces over.
+- A bend's curved edge still crosses the grid aslant, and a flat-coloured triangle straddling it takes one colour, so the
+  edge steps along whole triangles and the path narrows there (to half its width at a tight turn). Split each triangle
+  that straddles the edge by more than its wobble once, along the edge, and colour each piece by its side; then measure
+  the painted width along the whole path (rays across it) rather than trusting the look from one view.
+- Ground near the player stays large-faced too (1.5-2 m); detail comes from props (trees, rocks, logs, fences, plants), not
+  from a denser grid.
+- The ground never ends where a gap can show its edge: carry it out under and past the rim in a few very coarse rows and
+  let it rise gently (under the soil-colour slope) into the skyline mountains, which stand with their foot buried in it.
+  Check by looking straight out from every edge of the walkable area at eye height, not only from overview cameras.
+- A rim of scattered pieces (mesas) leaves notches that show open land past the edge from anywhere in the map. Close
+  them in the generator: from every couple of metres of the walkable edge, at eye height, look out across a fan; a
+  sightline that meets no rim piece and no ground above eye level within 30-odd metres gets a filler piece standing on
+  it, as tall as its neighbours, until none sees out. Never plug a notch with a prop in front of it: from any height
+  above the prop the gap still shows.
+- Scatter dressing by raycasting the real ground meshes (height, slope, and the face's material, so nothing grows on rock
+  or the path), with keep-outs for paths, build spots, buildings and every viewpoint players watch from, checked again
+  after placing so a broken rule fails the build. Copies of one model near each other get turned well apart. The
+  scatter seats each piece on the ground as it was when it ran, so any change to the ground (a mesa top raised, a
+  slope reshaped) runs the scatter again before the hook-up, or the pieces on it float or sink.
+- A view to clear in a finished, seeded scatter (a new lookout) is taken out after placing, as a pass that drops what
+  stands in it, and added to the check: a keep-out during placement changes the random draws and moves every piece after
+  it. Diff the written placements to confirm only the view's pieces went.
+- Nothing clips: load every built structure into the scatter at its real spot, give each model a footprint read from its
+  own mesh (a foot band and a crown band, with the crown's radius and the height it starts at), and before placing a
+  piece drop rays round both bands: ground or a structure higher than the band leaves free there is a clip (a canopy in a
+  railing, a trunk in a bank, a bush in a wall). Footprints keep pieces off each other, off fence spans and off the space
+  a future tower or a walking enemy fills. Fixed pieces (lanterns, signs) take the nearest clear spot instead of their
+  exact one.
+- Measure every rule against a piece's whole footprint (crown included), never its centre: a boulder centred 2 m from the
+  road still lies across it. Keep clear where people walk, not only where things stand: stair feet, door fronts, the
+  ground round a well or stall, and every place people gather, out past its seats (a campfire ring and its benches).
+  Each one is a keep-out in the scatter itself; a log pile beside a fire passes every clipping check and still looks wrong.
+- A piece stands only on ground level enough under its whole foot, and settles to the lowest point there; on a bank edge
+  a rock hangs over the drop and a tree's roots float.
+- Place like nature does: trees in groves of mostly one colour, rocks as a boulder with smaller stones, bushes, tufts and
+  fallen wood at the feet of trees and rocks, flowers in patches. Uniform random scatter reads as dropped.
+- Fences run as connected lines along straight, level stretches, each span sharing the next one's post and the run ending
+  on a single post; a span laid along a curve's direction swings across the road. Turning copies apart is for natural
+  pieces only: turned fences and lanterns point anywhere. A lantern's arm reaches over open ground, never toward a wall.
+- A branching shape (a tree's trunk, roots and limbs) is one welded surface: a stick skeleton wrapped by Blender's Skin
+  modifier, rounded once and decimated back to big facets (about a quarter), with a little random bulge. Separate tubes
+  never join cleanly: same-width tubes lying on each other slice into slivers, a narrower limb on a flat top leaves a
+  ledge from below and a box from above. Check a fork from below, beside and above. Tube rings keep one fixed
+  orientation, or a leaning tube twists its faces.
+- Everything opaque: canopies as solid faceted blobs, grass tufts as a few opaque triangles, water as an opaque faceted
+  surface in palette shades, clouds as opaque meshes drifting on a slow Legacy clip, never particles or cards.
+- Wind is a vertex shader, not animation: a copy of URP Simple Lit (a `Sway.shader`) bends each vertex by
+  a share stored in the mesh's second UV channel (0 at the roots, 1 at the crown's top), phased by world position so
+  neighbours sway out of step. Keep the copy's stereo macros (`UNITY_SETUP_INSTANCE_ID`, `UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO`) in the edited vertex function and check it in a headset: a shader that drops them shows in one eye only, which flat Play mode never shows. It needs no script, keeps static batching and costs no draw call, where a transform clip
+  per tree costs a draw each. The channel is free only on probe-lit meshes, so swaying models are never lightmapped.
+- Small static dressing (tufts, flowers, bushes, rocks, logs, fences, lanterns) is merged by the generator into one mesh
+  per square of ground (about 30 m) and lightmapped with the map's own models: placed one by one, every tuft is a draw
+  call and hundreds stand in view. Only what moves, sways or the page and hook-ups look up by name stays a piece.
+
+## SDK docs
+
+The SDK's own pages are the source of truth for component fields, limits and APIs; read the page before relying on an API fact here.
+
+- [components/rendering.md](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/components/rendering.md)
+- [building-in-unity/large-worlds.md](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/building-in-unity/large-worlds.md)

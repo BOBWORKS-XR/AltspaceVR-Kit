@@ -1,0 +1,51 @@
+# Contributing
+
+Fixes, new skills and better methods are welcome. Open an issue to discuss anything large first; a small fix can go
+straight to a pull request.
+
+## What belongs in the kit
+
+- What any world can stand on: page code, checks, skills, the world template and tools we wrote ourselves, all as
+  readable source anyone can inspect and change.
+- No SDK files, no models, textures, sounds or other assets, and nothing bought or downloaded: those keep their own
+  terms and stay in the world that uses them.
+- No game's rules (a battle, a shop, a score): those belong to the world that plays them.
+- Nothing that names a real person, world, account, machine path or id. Examples are invented.
+
+## Before a pull request
+
+```sh
+npm ci
+npm run check
+```
+
+`npm run check` runs lint, typecheck, build, the boot check, unused-code and duplicate checks, the tests, `npm audit`
+and the skill checks. A pull request passes it, and its commits follow
+[Conventional Commits](https://www.conventionalcommits.org/) (`feat(ui): ...`, `fix(skills): ...`).
+
+## Skills
+
+A skill is `skills/<name>/SKILL.md` in the [Agent Skills](https://agentskills.io/specification) format:
+
+- Frontmatter is valid YAML: `name` equals the folder name (lowercase, hyphens, at most 64 characters), and
+  `description` is a quoted string of at most 1,024 characters that says when to read the skill ("Use when ...").
+- `metadata` holds `sdk-checked` (the SDK version it was checked against) and `sdk-checked-on` (the date).
+- The body stays under 500 lines. It holds the method: how to get a good result, tips, and workarounds measured in the
+  app (say so when a note was measured). API facts (component fields, limits, layer rules) link the exact SDK docs page
+  in a `## SDK docs` section instead of copying it.
+- Skills link each other as `../<name>/SKILL.md` and never point at a file outside the kit.
+- A provider's setup (accounts, keys, MCP servers) points at that provider's own guide; a skill keeps only what the kit
+  needs from it and how to check it works.
+- After adding a skill or changing a `name` or `description`, run `npm run skills` to rewrite the index in `AGENTS.md`
+  and `llms.txt`; `npm run check` fails when they disagree.
+
+## Code
+
+- Names say what a thing is; no abbreviations beyond well-known ones.
+- Comments are rare and say why, never what.
+- Every message a player or creator reads lives in `src/text.ts` and says what happened, why, and what to try.
+- The page package's areas import only the ones below them ([ARCHITECTURE.md](ARCHITECTURE.md)); Biome enforces it.
+
+## Licence
+
+By contributing you agree that your contribution is licensed under the kit's [MIT licence](LICENSE).

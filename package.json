@@ -1,0 +1,75 @@
+{
+  "name": "altspacevr-kit",
+  "version": "0.44.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "description": "What every world's page script stands on: the SDK layer, sync, UI, shared features and maths, with the checks each world runs.",
+  "license": "MIT",
+  "sideEffects": false,
+  "exports": {
+    "./sdk": {
+      "types": "./dist/src/sdk/index.d.ts",
+      "default": "./dist/src/sdk/index.js"
+    },
+    "./ui": {
+      "types": "./dist/src/ui/index.d.ts",
+      "default": "./dist/src/ui/index.js"
+    },
+    "./net": {
+      "types": "./dist/src/net/index.d.ts",
+      "default": "./dist/src/net/index.js"
+    },
+    "./features": {
+      "types": "./dist/src/features/index.d.ts",
+      "default": "./dist/src/features/index.js"
+    },
+    "./math": {
+      "types": "./dist/src/math/index.d.ts",
+      "default": "./dist/src/math/index.js"
+    },
+    "./checks/style-rules": {
+      "types": "./dist/checks/style-rules.d.ts",
+      "default": "./dist/checks/style-rules.js"
+    },
+    "./checks/*": "./checks/*"
+  },
+  "files": [
+    "dist",
+    "checks",
+    "skills",
+    "scripts/sync-skills.mjs",
+    "tools"
+  ],
+  "scripts": {
+    "prepare": "npm run build",
+    "build": "tsc -p tsconfig.build.json",
+    "format": "biome check --write .",
+    "lint": "biome check .",
+    "typecheck": "tsc --noEmit",
+    "check:boot": "node --disable-warning=ExperimentalWarning checks/check-boot.mjs src",
+    "knip": "knip",
+    "dupes": "jscpd --config checks/jscpd.json --threshold 0.5 src checks test scripts",
+    "test": "node --test \"test/*.test.ts\"",
+    "coverage": "node checks/coverage-by-area.mjs",
+    "audit": "npm audit",
+    "check:private": "node scripts/scan-private.mjs",
+    "skills": "node scripts/index-skills.mjs",
+    "check:skills": "node scripts/index-skills.mjs --check",
+    "check:sdk-docs": "node scripts/check-sdk-docs.mjs",
+    "check": "npm run lint && npm run typecheck && npm run build && npm run check:boot && npm run knip && npm run dupes && npm run test && npm run audit && npm run check:private && npm run check:skills"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.4",
+    "@types/node": "^26.6.11",
+    "jscpd": "^5.4.2",
+    "knip": "^6.38.0",
+    "typescript": "^7.0.2",
+    "yaml": "^2.9.1"
+  },
+  "bin": {
+    "altspacevr-kit-skills": "scripts/sync-skills.mjs"
+  }
+}

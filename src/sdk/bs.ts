@@ -1,0 +1,300 @@
+// The SDK ships no type definitions, so these cover the part of its page API the kit and its worlds use.
+declare global {
+  namespace BS {
+    class Vector2 {
+      constructor(x: number, y: number);
+    }
+
+    class Vector3 {
+      constructor(x: number, y: number, z: number);
+    }
+
+    class Vector4 {
+      constructor(x: number, y: number, z: number, w: number);
+      x: number;
+      y: number;
+      z: number;
+      w: number;
+    }
+
+    class Quaternion {
+      constructor(x: number, y: number, z: number, w: number);
+    }
+
+    interface VectorValue {
+      x: number;
+      y: number;
+      z: number;
+    }
+
+    interface QuaternionValue extends VectorValue {
+      w: number;
+    }
+
+    interface TransformValue {
+      position: VectorValue;
+      rotation: QuaternionValue;
+    }
+
+    interface PropertyName {
+      readonly propertyName: unique symbol;
+    }
+
+    const PN: { readonly position: PropertyName; readonly rotation: PropertyName; readonly localScale: PropertyName };
+
+    interface ComponentTypes {
+      readonly AudioSource: { readonly componentType: "AudioSource" };
+      readonly Rigidbody: { readonly componentType: "Rigidbody" };
+      readonly Light: { readonly componentType: "Light" };
+    }
+
+    const CT: ComponentTypes;
+
+    interface UserData {
+      uid: string;
+      id: string;
+      name: string;
+      isLocal: boolean;
+      isSpaceAdmin?: boolean;
+    }
+
+    interface SpaceStateChange {
+      path: string;
+      value?: unknown;
+      deleted: boolean;
+    }
+
+    interface SpaceStateDetail {
+      full: boolean;
+      changes: SpaceStateChange[];
+    }
+
+    interface LeavingDetail {
+      isLastUser: boolean;
+      waitUntil(work: Promise<unknown>): void;
+    }
+
+    interface OneShotDetail {
+      data: string;
+      fromId: string;
+      // set by the app for the world's owner alone, so a page can trust it where a player's isSpaceAdmin can be faked
+      fromAdmin: boolean;
+    }
+
+    interface RoleToken {
+      token: string;
+      role: "owner" | "moderator" | "staff" | "visitor";
+      staff: boolean;
+      expiresAt: string;
+    }
+
+    class Scene {
+      static GetInstance(): Scene;
+      // every scene object carrying an id, sent once as the scene loads, plus objects the page makes
+      objects?: Record<string, GameObject | undefined>;
+      localUser?: UserData;
+      users: Record<string, UserData | undefined>;
+      On(event: "space-state", handler: (event: CustomEvent<SpaceStateDetail>) => void): void;
+      On(event: "unity-loaded", handler: () => void): void;
+      On(event: "user-joined" | "user-left", handler: (event: CustomEvent<UserData>) => void): void;
+      On(event: "user-leaving", handler: (event: CustomEvent<LeavingDetail>) => void): void;
+      On(event: "one-shot", handler: (event: CustomEvent<OneShotDetail>) => void): void;
+      OneShot(message: object): Promise<void>;
+      Find(name: string): Promise<GameObject | null>;
+      SpaceStateGet(path: string): Promise<unknown>;
+      SpaceStateSet(path: string, value: unknown): Promise<void>;
+      // every public key at once, with the revision a later space-state event is newer than
+      SpaceStateGetAll(): Promise<{ revision?: number; public: Record<string, unknown> }>;
+      SpaceStateDelete(path: string): Promise<void>;
+      // takes back a handler given to On, which it must be the same function as
+      Off(event: string, handler: (event: never) => void): void;
+      GetRoleToken(nonce?: string): Promise<RoleToken>;
+      // the app takes a position and a turn; the creator SDK's Play-mode bridge still takes the four numbers
+      SetSpawnPoint(position: Vector3, yaw: number): Promise<void>;
+      SetSpawnPoint(east: number, up: number, north: number, yaw: number): Promise<void>;
+      // reaches a graph's On BullSchript Callback Received with this return id, on any object, with no object id needed
+      SendToVisualScripting(returnId: string, data: unknown): Promise<void>;
+      // moves the local player, turned to `yaw` degrees, their own movement stopped when `stop` holds
+      TeleportTo(position: Vector3, yaw: number, stop: boolean): Promise<void>;
+    }
+
+    class GameObject {
+      constructor(name?: string);
+      name?: string;
+      // the key in scene.objects, set once the object is linked to Unity; the bridge hands it over as a number
+      unityId?: number | string;
+      // the parent's unityId as a string, "0" at the top of the scene
+      parent?: string;
+      SetActive(active: boolean): Promise<void>;
+      SetPosition(position: Vector3): void;
+      SetRotation(rotation: Quaternion): void;
+      SetLocalPosition(position: Vector3): void;
+      SetLocalRotation(rotation: Quaternion): void;
+      WatchTransform(properties: PropertyName[], handler: (transform: TransformValue) => void): void;
+      AddComponent<T extends Component>(component: T): Promise<T>;
+      SetLocalScale(scale: Vector3): void;
+      // with `worldPositionStays` false the object keeps its local pose, now measured from the new parent
+      SetParent(parent: GameObject, worldPositionStays: boolean): Promise<void>;
+      GetComponent(type: ComponentTypes["AudioSource"]): AudioSource | null;
+      GetComponent(type: ComponentTypes["Rigidbody"]): Rigidbody | null;
+      GetComponent(type: ComponentTypes["Light"]): Light | null;
+      // only components on objects that carry a BS Object Id come back
+      GetComponentAsync<Kind>(type: abstract new () => Kind): Promise<Kind | null>;
+      GetComponentsInChildrenAsync<Kind>(type: abstract new () => Kind, includeInactive: boolean): Promise<Kind[]>;
+      On(event: "trigger-enter" | "trigger-exit", handler: (event: CustomEvent<{ user?: UserData }>) => void): void;
+      On(event: "world-option", handler: (event: CustomEvent<{ isOn: boolean }>) => void): void;
+      On(event: "click", handler: (event: CustomEvent<{ point: VectorValue }>) => void): void;
+      Off(event: string, handler: (event: never) => void): void;
+    }
+
+    class Component {}
+
+    // The SDK's component bridge ships undocumented: a page reads what the app has of it with `readCapabilities` first.
+    namespace Unity {
+      class Transform {
+        TransformPoint(point: Vector3): Promise<VectorValue>;
+      }
+      class Animator {
+        SetBool(name: string, value: boolean): Promise<void>;
+        // `offset` is seconds into the state, so every page lands the same frame of a shared clock
+        CrossFadeInFixedTime(state: string, duration: number, layer: number, offset: number): Promise<void>;
+      }
+
+      interface Colour {
+        r: number;
+        g: number;
+        b: number;
+        a: number;
+      }
+
+      // a colour goes into the renderer's own property block, so it never touches a shared material
+      class Renderer {
+        SetMaterialColor(name: string, colour: Colour): Promise<void>;
+        ClearMaterialProperties(): Promise<void>;
+      }
+
+      // Stop ends the emission and lets the pieces already out live out their life
+      class ParticleSystem {
+        Play(): Promise<void>;
+        Stop(): Promise<void>;
+      }
+    }
+
+    class AudioSource extends Component {
+      volume: number;
+      Play(): void;
+      PlayOneShot(index: number): void;
+    }
+
+    // a scene light's colour and brightness; writing either reaches only this player's view
+    class Light extends Component {
+      color: Vector4;
+      intensity: number;
+    }
+
+    class Rigidbody extends Component {
+      velocity: Vector3;
+      angularVelocity: Vector3;
+      useGravity: boolean;
+      MovePosition(position: Vector3): Promise<void>;
+      MoveRotation(rotation: Quaternion): Promise<void>;
+    }
+
+    const AvatarBoneName: { readonly HEAD: number };
+
+    // pins its object to the local player, whatever uid it is given; a head point follows every look
+    class AttachedObject extends Component {
+      constructor(options: { avatarAttachmentPoint: number; attachmentPosition: Vector3 });
+      Attach(uid: string): Promise<void>;
+    }
+
+    // turns its object to each viewer's camera position, the forward axis pointing away from them; the app runs it per viewer
+    class Billboard extends Component {
+      constructor(options: { smoothing: number; enableXAxis: boolean; enableYAxis: boolean; enableZAxis: boolean });
+    }
+
+    class WorldOption extends Component {
+      constructor(options: { slot: number; label: string; isToggle: boolean; isOn: boolean });
+    }
+
+    class UIPanel extends Component {
+      constructor(options: { resolution: Vector2 });
+      SetBackgroundColor(colour: Vector4): void;
+    }
+
+    type UIStyles = { [property: string]: string | number | undefined };
+
+    class UIElement {
+      style: UIStyles;
+      AddClass(name: string): void;
+      SetStyles(styles: UIStyles): void;
+      Destroy(): void;
+    }
+
+    class UIVisualElement extends UIElement {
+      constructor(panel: UIPanel, parent?: UIElement);
+      OnClick(handler: () => void): void;
+    }
+
+    class UIKitText extends UIElement {
+      constructor(panel: UIPanel, parent?: UIElement);
+      text: string;
+      variant: string;
+      wrap: boolean;
+    }
+
+    class UIKitButton extends UIElement {
+      constructor(panel: UIPanel, parent?: UIElement);
+      text: string;
+      variant: string;
+      size: string;
+      OnClick(handler: () => void): void;
+    }
+
+    // the app reports a player's change only, never one the page set, with the control's new value
+    interface UIChange {
+      value: unknown;
+    }
+
+    class UIKitToggle extends UIElement {
+      constructor(panel: UIPanel, parent?: UIElement);
+      checked: boolean;
+      label: string;
+      OnChange(handler: (event: UIChange) => void): void;
+    }
+
+    class UIKitSlider extends UIElement {
+      constructor(panel: UIPanel, parent?: UIElement);
+      value: number;
+      minValue: number;
+      maxValue: number;
+      step: number;
+      showValue: boolean;
+      valueFormat: string;
+      label: string;
+      tone: string;
+      OnChange(handler: (event: UIChange) => void): void;
+    }
+
+    class UIKitProgressBar extends UIElement {
+      constructor(panel: UIPanel, parent?: UIElement);
+      value: number;
+      tone: string;
+      size: string;
+    }
+
+    class UIKitCard extends UIElement {
+      constructor(panel: UIPanel, parent?: UIElement);
+      image: string;
+      title: string;
+      subtitle: string;
+      stats: string;
+      badges: string;
+      actionText: string;
+      OnClick(handler: () => void): void;
+      OnChange(handler: (event: { value: string }) => void): void;
+    }
+  }
+}
+
+export {};

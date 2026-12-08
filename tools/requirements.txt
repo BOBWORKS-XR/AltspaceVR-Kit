@@ -1,0 +1,2 @@
+# Python packages the kit's tools need: python -m pip install -r tools/requirements.txt
+numpy>=2.0

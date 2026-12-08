@@ -1,0 +1,380 @@
+---
+name: write-the-page-script
+description: "Use when writing a world's page script (index.html / script.js, the BS API): shared state, trigger zones, player controls and what the page can reach."
+metadata:
+  sdk-checked: "4.0.37"
+  sdk-checked-on: "2026-12-08"
+---
+
+# Write the page script
+
+## Page script patterns
+
+- The kit (`altspacevr-kit`, pinned by tag in each `page/package.json`) is what every page stands on: read its
+  `README.md` and `ARCHITECTURE.md` before page work, and use what it has (storage, fades, cycles, scene paths,
+  sheets, pacers, boards, the room and its sync) before writing a page's own.
+- A page that does more than one job is TypeScript: modules by job in the world's `page/src`, bundled by esbuild
+  (`npm run build` in `page/`) into the one `Assets/WebRoot/script.js`, since only `index.html` and `script.js` upload.
+  The bundle is generated but committed, as it is what ships. The SDK ships no type definitions, so the kit's
+  `sdk/bs.ts` declares the part of `BS` the kit and its worlds use, written from the SDK's docs, with each member in its
+  capability table; a member a page lacks goes there, never into a world file. Play mode still has the last word. Pure
+  logic (state, prices, menus) gets `node --test` tests in `page/test`, which Node runs as TypeScript directly, and
+  `npm run check` type-checks everything. Values a Blender tool decides (clip lengths) go into a module it writes in
+  `page/src`, never into the bundle.
+- The bundle in `Assets/WebRoot` is the shipped file, so nothing but an explicit build writes it: a check builds into a
+  scratch folder of its own (`build.mjs --out`), or a check run after the release commit leaves a dirty test build
+  there for the next upload to ship. Before an upload, read the bundle's first line: it must name the release version.
+  A player-facing notice names a release by its version and a test build only as "a new version".
+- The page decides when something changes and Unity carries it in between. Every page call crosses the app's bridge
+  asynchronously, which is fine for tens of changes a second and wrong for anything per frame, so nothing moves, fades
+  or animates from the page per frame: give a moving body one velocity per straight leg and let its rigidbody carry it,
+  set an Animator parameter for a blended transition, fade a panel in a handful of opacity steps. Anything drawn (renderers,
+  particle systems, clips, sounds) is built into the scene, where it gets batching, lightmaps, culling and Quest
+  compression, and the page shows, hides, places and recolours it from pools the scene sizes.
+- A body carried by velocity walks on until the page's next step brings its stop, and the simulation may hold it short
+  of where it reached (behind a queue, at a blocker's face). On a stop, slide it from where its last leg has carried it
+  onto the simulation's spot over a fraction of a second; halted where it stands it sits inside the blocker, then jumps
+  back on its next move.
+- Rules, state, decisions and sync live in the page, where Node tests reach them. A held object's graph carries feel
+  only (grip, aim line, trigger) and tells the page, which decides what it hit.
+- Keep a simulation every page runs free of the SDK and the clock: pass the time into every call and draw randomness
+  from a generator seeded alike on every page, so every copy steps alike and the Node tests and a balance sim run the
+  same code the world plays.
+- The app defines `BS` only after the page's modules have run, so a module that touches `BS` as it loads throws and
+  stops the whole bundle. Reach `BS` inside functions, and check it by loading every module with no `BS` defined.
+- Every object name the page looks up comes from one registry in the page, and a test reads the scene file and fails on
+  a registered name the scene doesn't hold, so a renamed or missing object fails a test, not a lookup in the app.
+- The SDK's object table hands every lookup of a name the same object, and the SDK keeps one transform watch per
+  object, so a second `WatchTransform` replaces the first. Watch through the kit's `watchTransform`, which shares the
+  one watch; its style rule fails a direct call.
+- A click or pointer event reaches the page only on the object that holds the collider, and only if that object has a
+  BS Object Id (the SDK takes the id from that object alone, never a parent). A control whose colliders sit on
+  children (map looks, model parts) puts an id on each and listens on them (`childrenOf`); a pointer range component
+  alone gives no id.
+- Ask for the role token until it comes: a space still loading refuses it, and a page that loads fast asks that early.
+  Ask once per page load and hand that one answer to whatever needs it: a host serving its own presses never waits on
+  the token (until it answers, the host counts as a non-owner, which only costs the owner a free action), or every
+  press of a host without a token lands up to the lookup's minute late.
+- A page-hosted game holds against casual console cheats (the host checks every request and writes forged values back)
+  but not against a cheater who is the host. A world where that matters (competitive scores, rewards other players see)
+  can host on a server instead: an altspace.js bot (altvr.app/bots; Node 22 with the WebRTC add-on, so a VM or server,
+  not Workers) signs in as a moderator, joins each live room, runs the game headless as the permanent host and writes
+  protected keys no player can, with pages as viewers that fall back to hosting among themselves when it's down. Costs:
+  a server, one bot per room instance, a visible extra member, and a headless host runtime in the kit. Start with a
+  spike: a bot joins a test world, reads the state, writes a protected key and sends a one-shot.
+- Everything shared goes through space state: one key per feature (`music.on`, `door.<name>.open`, `chess.game`,
+  `santa.startsAt`), read on load so a late joiner picks it up as it stands. Store a start time rather than a running
+  state where everyone must agree on when something ends.
+- JSON space state keeps an object as its leaves: `SpaceStateSet("pad.Pad1", { tower, tier })` arrives in the
+  `space-state` event as `pad.Pad1.tower` and `pad.Pad1.tier`, never as `pad.Pad1`. A watcher on the object's own path
+  hears nothing (a plain number works, which hides the bug), so keep the leaves and rebuild a watched path's object
+  from every leaf under it, and clear them all on a `full` snapshot.
+- Every leaf comes as its own event, and `SpaceStateSet` on a path that holds a value first deletes each old leaf, one
+  event each: an upgrade passes through an empty object and a number through a missing one. Act on a path only once its
+  burst has settled (a short timer reset by each change, about 80 ms), or an upgrade reads as a sale and a new build.
+- Effects that mark a change (a build animation, a sound) play only for changes that arrive live, never for what the
+  first read or a `full` snapshot hands a joiner, or everyone joining watches every tower go up again.
+- A UI Kit card's button reports through `OnChange` with `e.value === "card:action"`, not a click. To press one from an
+  editor test, call the SDK's `KitActions.Send(button, "card:action")`; a synthetic `ClickEvent` reaches plain
+  `UIKitButton`s only.
+- Every page call into Unity (`SetActive`, `SetLocalPosition`) is a round trip. A look made of dozens of parts (a weapon's
+  models, pips and aura) goes out as one `Promise.all`, never one awaited call per part, which takes the best part of a
+  minute to show a single weapon.
+- A page panel has a fixed pixel height and a UI Kit card's text wraps, so a card with one more row of words hangs below
+  the panel while every width check passes. Size the panel for the most rows a card may take and have a test fail any
+  card whose words wrap past that (the kit's `offerOverflow` with the theme's `offerWordRows`).
+- `opacity` on a UI Kit button fades its label with it, and white letters on a faded colour don't read on a light panel.
+  To mark one choice of several as picked, give it full colour and a ring (`borderWidth`, `borderColor`) and the others a
+  pale tint of their colour with dark letters.
+- A setting that changes how a shared game plays (a difficulty, a scale) goes into the same state value as the phase it
+  applies to, written once when that phase begins, so every client and a late joiner read one value and it can't shift
+  mid-round. A write that only changes the setting must not replay the phase's start effects: skip a live write whose
+  phase, round and start time match the current ones.
+- Local-only effects (hiding rooms, UI panels) happen on the local client and never touch space state. Hide rooms with
+  `SetActive`, but never a page-built UI panel: switching its object back on rebuilds its tree empty. Set its root
+  element's `style.display` to `"none"` instead, which also takes it out of the pointer's reach.
+- A panel reads from behind its forward axis: turn its object to look away from the reader.
+- A panel's words are sized in its own pixels: for bigger words on the same face (a billboard read from across a field),
+  give the panel fewer pixels and scale its object up by the same factor so it still covers the face.
+- A press goes to the nearest UI or Menu collider under the pointer (no other layer takes clicks), so a panel laid over a clickable prop must sit in front of the prop's own clickable collider: a box collider round a notice board reaches past its face and takes every press.
+  Stop such a collider at the face, behind the panel, and check with a ray from where a player stands.
+- Page panels appear only once the page has loaded, well after the scene (about 20 s in Play mode). Anything that doesn't
+  change (rules, a sign, the paper behind live text) is a painted texture on the model, shown the moment the world loads;
+  only live text goes in a panel, laid over that face with a clear background. Paint the face from the generator with
+  Pillow, reading any number the game decides (a break's length) from the page's own constant so the two can't drift.
+- Panel styles: a two-value `padding` shorthand (`"64px 72px"`) isn't applied, so set each side. A column of text that
+  overflows its panel squeezes its lines into each other: give text `flexShrink: 0` and fit the words to the space.
+- A panel picture (a card's `image`, a `backgroundImage`) never comes from the world's `Resources` folder: `res:` loads
+  through the app's own Resources, which a world's bundle doesn't add to, so it works in Play mode and shows blank in
+  the app (`Player.log`: "No texture or sprite in any Resources folder"). Keep pictures as flat lower-case files in
+  `Assets/WebRoot`, upload them on altvr.app (Edit world, Assets), and give the panel the full address,
+  `new URL(file, location.href).href`: it loads only http and https. A `data:` URI also works but crosses the bridge as
+  base64 on every set. Give a picture a transparent margin, as a downloaded texture isn't clamped. On a second visit to
+  the world in the same app session the app never even requests a picture address it saw on the first, so every panel
+  shows blank until a restart: add a per-visit query (`?visit=<load time>`) to each address.
+- The app's log (`Player.log`, see [test-in-the-app](../test-in-the-app/SKILL.md)), carries the page's `console.log`
+  lines (`[Ora JS]`) and the UI bridge's warnings: read it first when something works in Play mode and not in the app.
+- A shared game anyone can join needs one client to run it, the host: it simulates, keeps the books everyone reads, and
+  serves every player's actions. The host is a space-state key. A host still in the room stays; otherwise every client
+  names the first uid in sort order and only that client writes it. The room's player list fills in over the first
+  seconds after loading, so a client doesn't replace a recorded host until about 5 s have passed, or a newcomer takes over
+  mid-game. A leaving host hands over in `user-leaving`, and the last player out resets the game there; a crash fires
+  neither, so the next election and a stale game left behind must both be handled. A chosen client may never write (a
+  player still on an older copy of the world, a stalled page), so any client that still sees no host present a few
+  seconds after an election claims it; the last write wins and everyone follows the key. Log every host change, as it's
+  the first thing to read when presses do nothing. A player rejoining after the room emptied lands in a fresh instance
+  with no stored state at all, so a solo game can't resume once everyone has left: an empty world resets.
+- A page reload (`location.reload()`) reloads the whole space, not the page: the app leaves the room, destroys the
+  instance and loads it again, and the loading cage stays shut, so the player can't walk and lands low. Every page that
+  reloads at once empties the room, and an empty room's next join is a fresh instance with no state. So pages never
+  reload themselves: a page that sees a newer upload tells its player to rejoin (after the game, when the newer build
+  can share it), and plays on until they do.
+- A host can also stay in the room and stop: a stalled page or a headset taken off keeps the player listed while their
+  page stops running. Have the host send a heartbeat (its snapshot, below, or a tiny one-shot between rounds) and let the
+  others take over after about 5 s without one, the next uid in order first and each after it a few seconds later in
+  case it's stalled too. A page counts that silence only while it was running itself (checks far apart mean it was the
+  one stalled), or a player waking from a stall takes the game from a host who was fine; a host waking from a long stall
+  reads the host key before acting again. A returning host finds the role taken and follows.
+- Players' actions reach the host as one-shots carrying a tag of the page's own (one-shots reach every page in the room,
+  never come back to their sender, and name the sender by session id: its uid is the user whose `id` matches `fromId`).
+  The host applies its own actions directly, checks each request against what it serves now (a purchase must match an
+  offer the item makes at this moment), and keeps its newest copy of anything it wrote until the write comes back, or two
+  quick requests both buy the same step.
+- Make every request name the state it wants ("tier 2", not "one more tier"), so a repeat is turned down as stale. Then a
+  client can send again, to whoever hosts next, every press made since a little before the old host was last heard from,
+  and queue presses made while no one hosts, so nothing is lost in a handover and nothing is bought twice.
+- State a page writes back in batches from a running simulation (wear on a barricade, shared every half second) carries
+  what it was measured against (the barricade's build, which a repair changes) and is dropped once the stored state has
+  moved on. Otherwise a write queued just before a player's action lands after it and undoes it, while the action's
+  side effects (a cooldown, the gold spent) stand.
+- A simulation every player watches (a wave of enemies) runs on every page, but only the host's copy decides: it sends
+  its whole state (position, pace, health, effects, what died, the score) as one packed one-shot about twice a second,
+  and each other copy brings itself into line with it. Don't share it as a stream of separate events (deaths, pace
+  changes) in space state: each kind ends up with its own ordering race and a joiner has to replay them all. Reconcile
+  gently: shift the whole copy's clock when it drifts past a few tenths of a second, close a small gap in position by
+  walking faster or slower for a second, snap only a large one, and leave stops (an enemy held at an obstacle) to the
+  copy's own rules while it's still short of where the host has it, or it jumps. Keep the ids of what died, so a joiner
+  never spawns them, and give a page that takes over hosting nothing to rebuild: its copy already holds the state. Test
+  it in Node by running two copies side by side, one with its clock seconds off, and asserting nothing jumps.
+- The app drops any one-shot over 4,089 bytes without an error, so an oversized snapshot just leaves every other copy
+  unfollowed. Send only what another copy can't work out itself (entries for what's still standing, not every one made
+  this round; ids from a counter that travels with it), split a snapshot still too big into parts that each carry some
+  units, and merge parts by id rather than replacing lists. A test runs the biggest wave at the largest crowd and
+  asserts every message fits and a copy fed only those messages ends up matching the host.
+- A menu for something that fills its spot (a tower on a pad, a trap on a road) orbits the spot's centre and faces
+  every player, so it reads and takes presses from any side (the kit's `spotMenu`): a page-made pivot at the centre
+  carries the SDK's Billboard, Y axis only with a little smoothing, and the panel hangs off it toward the viewer at the
+  scene spot's distance and height. The billboard follows the camera's position, never its rotation, so pointing at
+  the menu doesn't move it, and the app runs it per viewer with nothing from the page. Every such menu orbits unless
+  the user names an exception (`orbit: false` stands it at the scene's pose). Never place by the head: the scene's
+  `pose-update` comes only while the player moves (the desktop client sends it only on a teleport). The zone that
+  opens it is round about the spot, the same reach from every side like a pole, not a box, which leaves corners and
+  flat sides that open the menu from some directions and not others: a convex cylinder mesh collider as the trigger,
+  one unit mesh stretched per spot. Size it a reading distance past the ring the menu swings on (about 2 m for a menu
+  nearly 3 m wide). A spot that sits in a path people walk (a trap on a road) gets its zone round a marker beside the
+  path (its sign), and its menu hangs just past the marker from the player (the kit's `beyond`), so walking up to the
+  marker never puts the panel in their face. Keep about a metre between neighbouring zones, including those across a
+  slope or a road; let a zone trim its radius to keep that gap rather than trusting the layout. Track every zone the
+  player is in, newest last, falling back to the newest still occupied on leaving one. The desktop client's laser
+  presses a page panel only from within about 3 m.
+- For page-controlled animation, put a `BSObjectId` on the object with the enabled `Animator` and its controller.
+  Find it with `await scene.Find(name)`, then get the handle with `await object.GetComponentAsync(BS.Unity.Animator)`.
+  This is the asynchronous Unity component bridge, not `GetComponent(BS.CT...)`. Await its calls: `SetBool(name, value)`
+  and `SetTrigger(name)` drive controller transitions; `Play(stateName, layer, normalizedTime)`, `CrossFade` and `SetSpeed`
+  control states and playback directly. State names refer to controller states, not arbitrary imported clip names.
+  One model holds all the states; a separate model per clip is unnecessary. Check the needed members in the kit's
+  capability report before calling them. A handle can be null; Animator calls require an enabled, initialized component,
+  a controller and a parameter of the expected name and type. Keep the model active so it initializes before the page.
+- Let the controller own transition durations, exit times and interruptions. The page sends changes in intent, such
+  as whether a zone is occupied, rather than timing clip swaps. Use short blends and reversal transitions for changes
+  during an entrance or exit. Count contacts per player and clear a departing player's contacts on `user-left`.
+- An ambient animation everyone should see at the same moment (a pet waking) needs no shared state: use a cycle of known
+  length and `Animator.Play` with its normalized phase derived from `Date.now()`. Use `AlwaysAnimate` when its clock and
+  animated properties must advance unseen; `CullCompletely` pauses evaluation off screen. A Legacy loop can instead
+  restart with `SetActive` off and on at cycle boundaries, with Animation culling Always Animate. Toggling restarts a
+  sound on the same object too, so keep continuous sound on a separate object.
+- A player's hands never fire a trigger zone, built in the scene or created by the page: only the feet, head and torso
+  do. Anything meant to react to a hand is a clickable or a grab handle, not a zone.
+- A trigger zone for the local player: a box trigger with BS Object Id and BS Collider Events (layer 13 works).
+  Torso, head and each foot collider enter and leave on their own, so count contacts and treat the player as inside
+  while any is. A player already standing in the zone entered before the page listened: switch the zone off and on to
+  have them reported again. Every event names its player (`detail.user`), so check `isLocal` for a zone that reacts to
+  the local player only, and count per player for one that reacts to anyone.
+- The page can make its own colliders: `new BS.GameObject`, `SetLayer`, a `BoxCollider` (with `isTrigger` for a zone,
+  solid on the UI layer for a clickable) and `ColliderEvents`. A page-made zone fires for the same parts as a
+  scene-built one in the same place, within a few milliseconds of it, and a page-made clickable keeps the scene's
+  pointer range, so a zone or a button needs no generator and no scene change. A page-made grab handle takes a
+  distance pull, but a hand closing on it binds no joint while its body lacks a BS World Object, so anything carried in
+  the hand stays scene-built until that is proven in the app. Renderers never come from the page, as anything drawn is built into the scene.
+  The kit's `ARCHITECTURE.md` keeps the measured table of what a page can own.
+- A scripted scare (a creature running a route) is an object holding Legacy clips that play automatically, its sound on
+  play-on-awake and any lights it animates. The page switches it off on load and on when the player walks into its
+  trigger, which replays everything from the start, then off again after its length. Every part ends out of sight (the
+  creature inside a duct, a light at zero), so a missed switch-off leaves nothing on show, and the route lives with the
+  geometry it runs over (written by the generator), so moving that geometry moves the route. Make it impossible to miss:
+  big enough to read from the trigger, under a light, with a sound that moves with it and a light that reacts.
+- A scare's stinger (the film cue: a swell and a hit) is its own source on the scare object, standing at the reveal and
+  starting with it. Generate it to the scare's timing so the hit lands on the reveal, and keep its lead-in untrimmed, since
+  the silence is part of that timing. Give it a range that covers the approach and stops short of other rooms, so a
+  shared scare doesn't cue players who are nowhere near it.
+- Every shared time is stamped by the sender's clock, which can be minutes off another player's. A value that arrives
+  live (`space-state` with `full` false) happened just now, so count it from the receiver's own clock; take a stamp as it
+  stands only from the snapshot read on joining. Otherwise a cooldown outlasts its scare and a timed door never opens.
+- A scare is shared and rests between runs: whoever walks into its trigger stores the start time in space state, every
+  player's copy plays it, and nobody can set it off again until a cooldown has passed. Several people each get to meet
+  it over a visit, but never back to back, and a player loading in mid-cooldown reads the same time and waits it out.
+- Every scare is one row in the page's scripted-event table (its object, triggers, length, cooldown, deck and state
+  path), each with its own state path, so scares never block each other. A room with more than one way in gets a trigger
+  inside each, all setting off the same event. A player standing on another deck skips the scare, since its sounds and
+  lights carry through the floor.
+- A creature that changes mid-scare (runs, stops to burst, runs on) plays one clip composed from its stretches, sampled,
+  with a stretch able to hold a bone still (popped sacs stay gone). Something left behind (a splat of goo) fades over the
+  scare's length, which runs past the creatures until the mark has gone and stays short of the cooldown.
+- An animated material colour is keyed whole: keying only its alpha reads the other channels as zero, so the colour turns
+  black. A delayed sound sits on a child a cue clip switches on at its moment (play-on-awake starts it then).
+- Damage a scare leaves behind (a door dented by each blow) is a blend shape per blow on the damaged mesh, keyed in the
+  scare's own clip: it lands exactly on its hit, costs one mesh rather than a copy per stage, and the scare's replay from
+  its start puts every shape back to zero. Take the hit times from the sound itself (onsets: a jump of tens of dB within
+  a few tens of ms) and scale each dent by its hit's level; times set by ear drift onto swells and miss quiet hits. A face
+  lit only by probes shows no relief, so give it a realtime light that flares with the hits.
+- A character move with its own sound (finger taps, a groan with a stretch) takes its contact times from that sound's
+  envelope into one data file that both the clip builder and the page's sound delay read, and the rig build fails when a
+  contact in the clip lands more than a frame off its sound. Swapping the take means remeasuring, never retiming by eye.
+  Size the move for the room, not the hand: a 1 cm tap or a 10-degree lean doesn't read at shop distance, about 20
+  degrees of finger swing and a 20-degree lean do.
+- Judge a scare in Play mode, capturing frames at set times from where the player stands at its trigger: sampling clips
+  in the editor misreported skinned bone scale, while Play mode shows what players see.
+- An owner's control (a reset) is a `BS.WorldOption` button on the radial menu, added by the page only once
+  `scene.localUser.isSpaceAdmin` holds. That flag can arrive after the join, and a repeat `user-joined` updates the user
+  in place without firing the event, so check it on an interval. A reset writes each feature's resting value through the
+  state its watchers already follow, so every watcher must also handle a value that ends something running (a scare
+  stops). In Play mode the player is no admin: set the local `UserData.isSpaceAdmin` and re-announce it with
+  `link.OnUserJoined`, then press with `BSWorldOption.Press()`. A role-token check gets no token in SDK Play mode at
+  all; test it with a throwaway build that takes the missing token as the owner's, never committed.
+- Place anything that holds attackers (a barricade, a gate) by where they crowd, not by its own middle: measure from
+  every spot meant to cover it to the face the attackers stop at, against the shortest reach that should cover it, and
+  set it where those distances match. Midway between two defenders' road points left the face a metre out of reach of one.
+- Two copies of a simulation stepping a moment apart agree on where a walker is, but not always on which of several
+  bodies reaching a queue together takes which place; the host's next snapshot settles it. Bound a sync test's
+  correction to a step's walk for walkers and one queue place more for held bodies, and draw the correction as a slide.
+- A reset races every phase change already in flight: a wave's end that pays, closes the shop and then writes the next
+  phase lands its write on top of the fresh game. Count resets in the run, have each phase change read the count as it
+  starts and give up after any await that a reset has passed, and stop the running simulation at the press.
+- `GetComponent(BS.CT.Rigidbody)` needs a `BSRigidbody` on the object; `BS.CT.Light` needs `BSLight`. Property setters always
+  send their value, so set only what changed.
+- Every user-visible warning names the object and the likely cause ("no X object in the scene; check it has a BS Object Id").
+
+## Controls on the player, past the radial menu
+
+- The radial menu holds two world buttons (`BS.WorldOption`, slots 1 and 2), and one a page script makes shows the
+  default world icon; only one placed in the scene in Unity takes a custom icon. For more, attach a launcher to the
+  player: FireRat's Fire-V-Player puts a grid button on the left wrist that unfolds its volume, skip and play buttons
+  (its `HAND_PLACES` in https://vidya.firer.at/core.js shows the placements and offsets; many worlds use it).
+- Attach with the `AttachedObject` component: `avatarAttachmentPoint` a hand bone or `HEAD`, the offsets, then
+  `Attach(scene.localUser.uid)`. `LegacyAttachObject` still works (SDK `Docs/reference/legacy-apis.md`), but the
+  component is the documented path. With `autoSync` off only the local player sees it, so each player builds their
+  own and owner-only buttons exist on the owner's page alone.
+- A wrist in VR; a desktop player can't turn a wrist to look at it, so pin it to a corner of the view on the head
+  (Fire-V-Player's corner sits at about 0.6, -0.35, 0.5 at 0.075 scale). Offer Off and remember the choice per
+  player, as the launcher ignores the Customize setting that hides world buttons.
+- It can carry any number of actions: a shop reached from anywhere (weapon upgrades), game controls, media, the
+  owner's tools. Every press is still a request the host checks as it would a board's. Keep one registry of actions
+  that every front-end (boards, spot menus, radial, wrist) reads, with a rule per action for where it may be used
+  (near its spot, between waves, anywhere): a remote build can take away the reason to walk the field.
+
+## What the world's page can reach
+
+- The world page is a full Chromium page (SDK `Docs/browser/overview.md`): `fetch`, WebSockets, any library or WASM,
+  a backend of your own. It never holds a secret; anything with a key goes through a server, which can trust the
+  owner through a role token.
+- Its pixels show on any material whose texture is `asset_browser_world` (1024x768, resized only from Visual
+  Scripting): a canvas map or stat screen drawn from state the page already has costs one texture. `BS.Browser`
+  puts any URL on a clickable panel with its sound and messages both ways; each is a whole browser, so a few at most.
+- Every screen of a world can be one HTML page on that texture (the kit's `pageScreens`, following Mochi Match): the page is
+  a fixed-size sheet (2048 x 1536 in that reference, set from Visual Scripting), each screen is a `div` at its own rectangle of the
+  sheet, and each screen in the scene is a quad whose UVs show that rectangle, often inset in a modelled frame (sign,
+  bulbs, bezel in geometry; only the flat panel is the page). One layout table, read by the scene build and the page,
+  names each screen's rectangle and its quad, so the two never drift. HTML and CSS draw it, so tabs, cards and text
+  fitting cost nothing new; the cost is one texture's pixels shared by every screen, and a repaint of any screen
+  repaints the sheet. Each player's page paints its own sheet, so a screen can differ per viewer for free (their tab,
+  their achievements, their rank) beside what room state shares (who plays where), and a tab switch never leaves the
+  page: no round trip, no panel rebuilt.
+  - The page sends a named scene message once its sheet exists. An OnJsReturnValue graph sets the browser size
+    from the shared layout; a Start graph loses to the SDK's size reset while loading the space.
+  - Pin the viewport to the sheet width/height and `1 / devicePixelRatio`. Turn back retained web-view zoom with a
+    transform on `body`, using `visualViewport.width`, `height`, `pageLeft` and `pageTop`, never its `scale` or a
+    transform on `html`. Recheck on resize, visual viewport resize/scroll and once per second. Every press maps
+    sheet pixels through the current body transform to client coordinates before `elementFromPoint`.
+  - Draw each screen at its design dimensions and scale it with CSS into its sheet region. One layout scale adjusts
+    texture allocation; the scene uses those same effective dimensions and UV regions. Keep bounds/overlap tests.
+  - Share a refresh pacer: a 250 ms beat, a refresh requested after 100 ms, at most three changed screens per frame,
+    all changed screens immediately on a press. State keys skip unchanged screens; changed fields update in place.
+    Canvas `measureText` widths in the actual font are cached; shrink to the minimum then ellipsise, without layout
+    reads. Titles, prices and button labels use that fitter. Every text-bearing part has an opaque background.
+  - No text under 18 design px (the kit's `PAGE_TEXT_FLOOR`; its fitter never goes lower): at a 0.8 region scale that
+    is about 14 texels, the least a headset reads from a board at arm's length. A 0.8 m board designed at 960 x 480
+    and drawn at 768 x 384 is about one texel per display pixel at 1.2 m on Quest 3. A browser sweep over every
+    content state checks that each text element, card and panel holds its content (a card clips what overflows it).
+  - A screen's frame stays off any material that moves vertices (a seasonal snow shader lifting upward faces): the
+    screen sits millimetres in front of its backing, and a lift that varies by position pushes part of the backing
+    through the screen as a hard-edged triangle that the head-on screen check does not see.
+  - A board's reader needs reachable ground and a clear view: find a spot 1.0-1.4 m in front of the face along its
+    facing, on walkable ground connected to a road or walkway and outside solid collider footprints, including
+    fully upgraded traps, pads and placed buildings. From 1.6 m eyes, rays to the centre and all four corners must cross
+    no collider or visible mesh, including collider-free dressing and the frame itself. Trap boards stand inside
+    their road's fenced corridor or at a gap; frames stay off roads, walkways and firing lines. Use the same check
+    for placement and verification on every map; a failure names the board, map, blocker and a fix to try.
+  - After any hook-up that builds screens, run the world's Play-mode screen check: it draws each screen head-on and
+    compares it with the sheet region its UVs name, catching a stale mesh or a wrong region that every number misses.
+  - The screen's shader must be unlit and read `_MainTex`, where BS Material puts the page: the SDK's `Unlit/Diffuse`
+    is lit despite its name (sun washes the page out, shade dims it) and URP's Unlit reads `_BaseMap`, so it shows
+    plain white. A world's own small unlit shader on `_MainTex` does it.
+  - `index.html` needs `<html hide-space-info>`, or the SDK's own "Loading..." space details draw on the sheet.
+  - SDK Play mode keeps the space browser's page between Play runs; a rebuilt `script.js` loads only on the run after
+    (its log shows a new page id), so check a screen change after a Play restart.
+  - Clicks: each screen's quad has a collider and the page keeps its world corners (bottom-left, bottom-right,
+    top-left). A click's world point projects onto the two edges for how far across and up, scales into the screen's
+    rectangle as a page pixel, then through the sheet turn-back to client coordinates; `document.elementFromPoint`
+    finds the element there; its nearest ancestor with a `data-act` attribute names the action. Any element is a
+    button by carrying `data-act`, with no collider of its own.
+  - A world-wide leaderboard there lives on the creator's own server: the host posts each finished game, every page
+    fetches the board about once a minute and adds the room's unconfirmed games itself, so scores outlast the room and
+    rank everyone who ever played. The board's name follows the address the page loaded from, so the test world never
+    writes to the live one's board. Per-viewer extras (achievements, a chosen skin) stay in local storage.
+  - Live scores there need no server and almost no room state: the player's page sends each input as a one-shot, every
+    other page replays that game from the same seed and inputs a little behind (0.3 s), so a drop's message is usually
+    in before its tick, and computes the score itself. The owner sends a heartbeat (state hash, inputs so far, score)
+    twice a second; a replay that drifts or gets a late input goes back to a state it saved a few seconds earlier and
+    runs forward again. Room state holds only who plays where, with the game's id and seed.
+- A link to a web page outside the world (a support page, the world's own altvr.app page) is a scene object, not a
+  page panel, so it shows as the world loads: a picture on an unlit cut-out quad over a collider on the UI layer,
+  with a graph of On Click into Menu Browser Open URL (`BSScene.OpenPage`). The app shows the player a dialog first
+  and drops asks made while loading, while another dialog is open, or after three refusals, so only a press asks.
+  A page panel beside it gets a largest size that stops short of it, and the panel's fit check runs at that size.
+  SDK Play mode refuses the call (`A world called !op!`), so the page itself opens only in the app.
+- A panel in a desktop browser can steer the game only through a carrier into the room: a local bridge (the owner's
+  page connects out to a socket on the owner's PC; the owner check comes for free, but whether the app's browser lets
+  a world page reach 127.0.0.1 is unverified) or a cloud relay (the host page connects to a server; commands carry a
+  signature the page checks with a public key, since the host is any player's client). The app's own MCP endpoint
+  only plays as a person and can't run a world's script.
+- Self-hosting a world's files (altvr.app "Host it yourself") would let page fixes ship by a push; it is untested
+  here, so try it on a scratch world first.
+
+- A page that changes a material per player sends a graph message (`scene.SendToVisualScripting`), since JavaScript
+  reaches only a material's main colour. The data arrives as JSON text, and the app's graph checker refuses
+  `JsonUtility` and `CultureInfo`, so such a graph never runs in the app: send a colour as `"#rrggbb"`, strip the
+  quotes with `String.Replace` and parse with the SDK's Color: TryParseHtmlString node; parse a number with String To
+  Float Invariant Culture (a decimal comma on a Swedish-locale machine breaks `float.Parse`). A script machine brings
+  its own Variables component and its graph reads the first one on the object: write object variables into that one,
+  never a second, and test that the holder has exactly one.
+
+## SDK docs
+
+The SDK's own pages are the source of truth for component fields, limits and APIs; read the page before relying on an API fact here.
+
+- [javascript-api/scene-api.md](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/javascript-api/scene-api.md)
+- [javascript-api/gameobject-api.md](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/javascript-api/gameobject-api.md)
+- [javascript-api/scene-events.md](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/javascript-api/scene-events.md)
+- [javascript-api/user-multiplayer.md](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/javascript-api/user-multiplayer.md)
+- [browser/overview.md](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/browser/overview.md)
+- [components/special.md](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/components/special.md)

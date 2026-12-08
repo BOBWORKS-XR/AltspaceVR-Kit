@@ -1,0 +1,74 @@
+import { type Store, sameStoredValue } from "../sdk/store.ts";
+import { TEXT } from "../text.ts";
+import type { HostedRoom } from "./room.ts";
+
+export interface OwnedKey {
+  path: string;
+  feature: string;
+  // the host's own value, which it writes back over anyone else's
+  current(): unknown;
+}
+
+export interface OwnedWrites {
+  write(key: OwnedKey, value: unknown): Promise<void>;
+}
+
+// the host's own writes come back within this, any of them possibly behind a newer one it has made since
+const ECHO_MS = 3000;
+
+// Space state lets anyone write any key, so the host puts back what it owns; its own writes go through here to be told apart.
+export function guardOwned(store: Store, game: HostedRoom, owned: readonly OwnedKey[]): OwnedWrites {
+  const written = new Map<string, { value: unknown; at: number }[]>();
+  const reported = new Set<string>();
+  const recentWrites = (path: string, now: number): { value: unknown; at: number }[] =>
+    (written.get(path) ?? []).filter((entry) => now - entry.at < ECHO_MS);
+  const leftToHost = new Set<string>();
+  let episode = game.claimEpisode;
+  const restored = new Set<string>();
+  const mayWrite = (): boolean => game.isHost() && !game.watchOnly;
+  const write = (key: OwnedKey, value: unknown): Promise<void> => {
+    // a page that can't follow the room's build never writes state newer code reads
+    if (game.watchOnly) {
+      if (!leftToHost.has(key.path)) console.warn(TEXT.owned.watchOnly(key.feature, key.path));
+      leftToHost.add(key.path);
+      return Promise.resolve();
+    }
+    if (!game.isHost()) return Promise.resolve();
+    const now = Date.now();
+    const entry = { value, at: now };
+    written.set(key.path, [...recentWrites(key.path, now), entry]);
+    return store.share(key.path, value, key.feature, mayWrite).then((shared) => {
+      if (!shared)
+        written.set(
+          key.path,
+          (written.get(key.path) ?? []).filter((pending) => pending !== entry),
+        );
+    });
+  };
+  // the host's game never acts on a stranger's value, which would undo what it runs before the restore came back
+  for (const key of owned) {
+    store.screen(key.path, (value, live) => {
+      if (!live || !mayWrite()) return true;
+      if (episode !== game.claimEpisode) {
+        episode = game.claimEpisode;
+        restored.clear();
+      }
+      const pending = recentWrites(key.path, Date.now());
+      let echoed = pending.length - 1;
+      while (echoed >= 0 && !sameStoredValue(pending[echoed]!.value, value)) echoed -= 1;
+      written.set(key.path, echoed < 0 ? pending : pending.slice(echoed + 1));
+      if (echoed >= 0) return true;
+      if (sameStoredValue(value, key.current())) return true;
+      if (episode) episode.activityAt = Date.now();
+      if (episode && restored.has(key.path)) return false;
+      if (episode) restored.add(key.path);
+      if (!reported.has(key.path)) {
+        reported.add(key.path);
+        console.warn(TEXT.owned.restored(key.feature, key.path));
+      }
+      void write(key, key.current());
+      return false;
+    });
+  }
+  return { write };
+}

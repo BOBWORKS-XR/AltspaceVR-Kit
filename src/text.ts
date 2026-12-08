@@ -1,0 +1,148 @@
+export const TEXT = {
+  pageScreens: {
+    noTransform: "the screen has no Transform bridge handle",
+    unavailable: (name: string, reason: string): string =>
+      `Screen ${name} cannot map clicks (${reason}). Check its BS Object Id and update the app, then rejoin.`,
+  },
+  scene: {
+    missingObject: (name: string, purpose: string): string => `Scene: no "${name}" object in the scene (${purpose}).`,
+    missingObjects: (missing: number, total: number, first: string, purpose: string): string =>
+      `Scene: ${missing} of ${total} objects missing, the first is "${first}" (${purpose}).`,
+    otherBuild: (stampName: string): string =>
+      `Scene: this page was built for the scene that carries "${stampName}", and the loaded one doesn't (the app keeps a built scene cached for a few minutes after an upload, or the scene generator didn't run before the build). Rejoin in a few minutes; if it stays, stamp the scene with the world's generator, rebuild the page and upload both.`,
+  },
+  store: {
+    retrying: (feature: string, path: string): string =>
+      `${feature}: the server is limiting writes to "${path}" (rate_limited); the latest value waits and retries while this page may still write it. Give the connection a moment to catch up.`,
+    readFailed: (feature: string, path: string, reason: string): string =>
+      `${feature}: could not read "${path}" (${reason}); it starts empty.`,
+    writeFailed: (feature: string, path: string, reason: string): string =>
+      `${feature}: could not share "${path}" (${reason}); the change stays on your screen only.`,
+    unavailable: (reason: string, keptLocally: string): string =>
+      `Shared state unavailable (${reason}), so ${keptLocally} stay on this client.`,
+  },
+  requests: {
+    choosingHost: "Requests: the room is still choosing who runs the game; this press goes to them once they're chosen.",
+    hostUnreachable: (reason: string): string => `Requests: could not reach the host (${reason}); press again in a moment.`,
+    resent: (seconds: number): string =>
+      `Requests: what a press asked for hasn't appeared within ${seconds} s (a lost message or a slow host), so it goes to the host again.`,
+    tooMany: (name: string, uid: string, perSecond: number): string =>
+      `Requests: ${name} (${uid}) is sending more than ${perSecond} presses a second, faster than the world's own pages pace them; the host drops the extra ones and logs this once.`,
+    watchOnly:
+      "Requests: this page only watches, as the world was updated to a build it can't play along with; rejoin the world to play.",
+  },
+  roles: {
+    noToken: (reason: string): string =>
+      `Role: the app gave this page no role token (${reason}; a guest, SDK Play mode or a space still loading gets none), so this player isn't taken as the world's owner here. The owner's controls show in the published world, signed in to SideQuest.`,
+  },
+  room: {
+    hostRuns: (who: string, uid: string): string => `Host: ${who} (${uid}) runs the game`,
+    thisPlayer: "this player",
+    hostSilent: (name: string, seconds: number): string =>
+      `Host: nothing heard from ${name} for ${seconds} s (a stalled page or a headset taken off); this player takes over running the game.`,
+    leftBehind: (name: string, uid: string): string =>
+      `Room: nobody here is running the game ${name} (${uid}) last ran, and it has gone quiet (a crash or a closed app leaves it behind), so this player starts a fresh game.`,
+    neverRun: "Room: nobody else is here and no host has stamped this room yet, so this player starts a fresh game.",
+    resetLeftToNewer:
+      "Room: this page can't follow the room's build, so it leaves the game as it stands for a page that can rather than starting a fresh one.",
+    claimLost: (name: string, uid: string): string =>
+      `Host: ${name} (${uid}) ran the game too (a split connection healing, or a stall long enough to be taken over from) and holds the last claim, so this player hands over and follows their game.`,
+    noHost: "no host",
+    claimRefused: (name: string, uid: string | null): string =>
+      `Host: a claim naming ${name} (${uid}) was refused while this player runs the game; a cheat or a broken page is the likely cause. This player writes its own uid back; rejoin if the page keeps claiming.`,
+    handoverMissed: (reason: string): string =>
+      `Host: could not send the handover (${reason}; a lost connection or a closing page). The current host keeps running; rejoin if the room stops responding.`,
+    newerBuildHosts: (name: string, uid: string): string =>
+      `Host: ${name} (${uid}) is on a newer build of this world and has caught up with the game, so they run it and this player follows.`,
+  },
+  updates: {
+    compatible: (buildId: string): string =>
+      `Update: this world was updated (build ${buildId}) and the room can carry on with it, so this page plays on. A page never reloads itself, as the app would reload the whole space; rejoin the world to pick the update up.`,
+    incompatible: (buildId: string): string =>
+      `Update: this world was updated (build ${buildId}) in a way this page's build can't follow (shared state or rules changed), so it only watches. Rejoin the world to keep playing.`,
+    noBanner: (url: string): string =>
+      `Update check: the first line of ${url} carries no build stamp, so this page can't tell when the world is updated. Build the world with a build script that writes the kit's build banner.`,
+    unstreamed:
+      "Update check: this app hands the page the live script without a readable body, so the page can't read its build stamp and never learns of an update, as a newer player's announcement alone proves nothing. Rejoin the world to pick an update up.",
+    storedNewer: (stored: number, mine: number): string =>
+      `Update: this world's stored game was written by a newer build (compatibility ${stored}, this page has ${mine}), so this page only watches. Rejoin the world to keep playing.`,
+    checkFailed: (url: string, reason: string): string =>
+      `Update check: could not read ${url} (${reason}); this page carries on and tries again at the next check.`,
+  },
+  versions: {
+    notLines: (version: string): string =>
+      `Version board: the notes for ${version} aren't a list of one-line texts (a patch's line written as a list, or a line break inside a note). Write each note as one line, and a patch's as a single text, then build again.`,
+    noNotes: (version: string): string =>
+      `Version board: there are no notes for ${version}, so its board would show the version alone. Add an entry for its minor to the world's notes file (what players see or can do since the last one, in their words), then build again.`,
+    tooManyNotes: (version: string, lines: number, fit: number): string =>
+      `Version board: ${version} has ${lines} notes and its board holds ${fit}. Keep the ones players notice most, then build again.`,
+    noteTooLong: (line: string, fit: number): string =>
+      `Version board: the note "${line}" runs past the ${fit} characters a board line holds. Say it shorter, then build again.`,
+  },
+  owned: {
+    watchOnly: (feature: string, path: string): string =>
+      `${feature}: this page only watches, as it can't follow the room's build, so it leaves "${path}" to the room's host. Rejoin the world to play.`,
+    restored: (feature: string, path: string): string =>
+      `${feature}: "${path}" was changed by someone other than the host (a broken or modified page, or a second host as a split connection heals), so the host writes its own value back. During a host dispute it restores each key only once; rejoin if the game stays out of sync.`,
+  },
+  ui: {
+    radialFull: (label: string, taken: readonly string[], slots: number): string =>
+      `Radial menu: no slot left for "${label}"; the app gives a world ${slots} and ${taken.map((name) => `"${name}"`).join(" and ")} hold them. ` +
+      "Move one of these jobs onto a panel's button, as players can hide radial buttons anyway.",
+    notRemembered: (label: string, reason: string): string =>
+      `${label}: this device won't keep the setting (${reason}), so it starts from its default on each visit.`,
+    titleTooWide: (title: string, width: number): string =>
+      `Offer card: the title "${title}" runs past the ${width} px a card's title row holds and would be cut short. Say it in fewer or shorter words.`,
+    wordTooWide: (word: string, words: string, width: number): string =>
+      `Offer card: "${word}" in "${words}" is wider than the card's ${width} px and can't wrap. Use a shorter word.`,
+    wordsTooTall: (title: string, rows: number, limit: number): string =>
+      `Offer card: "${title}"'s line and notes wrap to ${rows} rows, past the ${limit} its menu's panel holds, so the last would hang below the panel. Shorten them, or raise the theme's sizes.offerWordRows together with the menu panel's height.`,
+  },
+  capabilities: {
+    line: (present: readonly string[], missing: readonly string[]): string =>
+      `[capabilities] present: ${present.join(", ") || "none"}; missing: ${missing.join(", ") || "none"}`,
+    missing: (capability: string, members: readonly string[], without: string): string =>
+      `[capabilities] ${capability}: this app's page API has no ${members.join(", ")}, so ${without} An app or SDK update changed it; check the world's SDK watch report.`,
+    // what a player loses, or what the page does instead, when the app lacks a capability
+    without: {
+      vectors: "nothing the page places, turns or colours can be built, and the page stops.",
+      roomEvents: "the page hears nothing from the room: no joins, no shared state, no messages.",
+      sceneObjects: "the page finds none of the world's objects, so nothing in the scene moves or changes.",
+      spaceState: "shared state stays on each player's own screen and nothing is kept for a joiner.",
+      spaceStateListing:
+        "a page can't read all shared keys at once or clear one, so claims and queues built on them stay off; update the app.",
+      oneShots: "players' presses never reach the host, so only the host's own presses act.",
+      roleToken: "nobody is taken as the world's owner, so owner controls stay hidden.",
+      teleport: "the page can't move a player, so a player stays where they stand.",
+      spawnPoint: "the page can't move the spawn point, so arrivals land where the world's altvr.app settings put them.",
+      graphMessages: "the page can't hand work to the scene's graphs, so it does that work itself, call by call.",
+      objectPlacement: "the page can't move, turn, show or hide anything in the scene.",
+      objectComponents: "the page can't reach sounds and bodies or add its own parts, so they stay silent or missing.",
+      lights: "scene lights keep their built colour and brightness, so a player's light settings don't change them.",
+      objectEvents: "zones, clicks and world options never reach the page.",
+      componentLookup:
+        "colour tints and animation controls are skipped, and particle effects switch off at once instead of dying down.",
+      screenTransforms: "page-drawn screens cannot map world clicks to their controls.",
+      rendererColours: "colour tints are skipped.",
+      particleStops: "particle effects switch off at once instead of dying down.",
+      animatorBools: "animations keep their default controller state; update the app to enable page-controlled transitions.",
+      animatorFades:
+        "animations can't be crossfaded to a shared moment, so page-driven characters stay in their default state; update the app.",
+      sounds: "no sound the page plays is heard.",
+      bodies: "a moving body set going by the page doesn't keep its place.",
+      headAttachments: "notices pinned to a player's view don't show.",
+      billboards: "a menu that orbits its spot doesn't turn to face a viewer.",
+      worldOptions: "the radial menu's options don't show.",
+      panels: "boards and menus don't show.",
+      panelWidgets: "panel words, buttons, toggles, sliders, bars or cards don't show.",
+    },
+  },
+  snapshots: {
+    updateMissed: (reason: string): string =>
+      `Snapshot: the other players missed one update (${reason}); the next one carries it all.`,
+    tooLarge: (bytes: number, limit: number): string =>
+      `Snapshot: an update of ${bytes} bytes is over the app's ${limit}-byte limit for one message, so it was kept back and the other players' copies stop following the host. Split the world's snapshot into parts that each fit, or send less in it.`,
+    beatMissed: (reason: string): string =>
+      `Snapshot: the other players missed one heartbeat from the host (${reason}); the next one follows shortly.`,
+  },
+} as const;

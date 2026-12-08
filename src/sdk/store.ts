@@ -1,0 +1,177 @@
+import { TEXT } from "../text.ts";
+import { errorCode } from "./errors.ts";
+import { queueStateWrites } from "./stateWrites.ts";
+
+// a write arrives one leaf per event, old leaves deleted first, so watchers wait for the burst to end
+const SETTLE_MS = 80;
+
+interface StateChange {
+  path: string;
+  value?: unknown;
+  deleted: boolean;
+}
+
+export interface StateScene {
+  On(event: "space-state", handler: (event: { detail: { full: boolean; changes: StateChange[] } }) => void): void;
+  SpaceStateGet(path: string): Promise<unknown>;
+  SpaceStateSet(path: string, value: unknown): Promise<void>;
+}
+
+type Watcher = (value: unknown, live: boolean) => void;
+type Screen = (value: unknown, live: boolean) => boolean;
+
+export interface Store {
+  shared: boolean;
+  watch(path: string, onChange: Watcher): void;
+  // runs before the path's watchers, and a change it turns away never reaches them
+  screen(path: string, admits: Screen): void;
+  read(path: string, feature: string): Promise<unknown>;
+  writing(): boolean;
+  write(path: string, value: unknown, feature: string, allowed?: () => boolean): Promise<void>;
+  // a replaced or cancelled queued value reports false, as does a value kept only on this client
+  share(path: string, value: unknown, feature: string, allowed?: () => boolean): Promise<boolean>;
+}
+
+type Branch = { [key: string]: unknown };
+
+function isPlainObject(value: unknown): value is Branch {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+// space state keeps an object only as its leaves, so an undefined member or an empty object never comes back
+function storedForm(value: unknown): unknown {
+  if (!isPlainObject(value)) return value;
+  const members = Object.entries(value).flatMap(([key, member]) => {
+    const stored = storedForm(member);
+    return stored === undefined ? [] : [[key, stored] as const];
+  });
+  return members.length === 0 ? undefined : Object.fromEntries(members);
+}
+
+function sameShape(left: unknown, right: unknown): boolean {
+  if (left === right) return true;
+  if (left === null || right === null || typeof left !== "object" || typeof right !== "object") return false;
+  if (Array.isArray(left) !== Array.isArray(right)) return false;
+  const leftMembers = Object.entries(left);
+  const rightMembers = right as Record<string, unknown>;
+  return (
+    leftMembers.length === Object.keys(right).length &&
+    leftMembers.every(([key, member]) => key in rightMembers && sameShape(member, rightMembers[key]))
+  );
+}
+
+// whether two values read back from space state the same, whatever order their members arrived in
+export function sameStoredValue(left: unknown, right: unknown): boolean {
+  return sameShape(storedForm(left), storedForm(right));
+}
+
+const under = (path: string, parent: string): boolean => path === parent || path.startsWith(`${parent}.`);
+
+export function createStore(scene: StateScene): Store {
+  const leaves = new Map<string, unknown>();
+  const watchers = new Map<string, Watcher[]>();
+  const screens = new Map<string, Screen[]>();
+  const pending = new Map<string, { live: boolean; timer: ReturnType<typeof setTimeout> }>();
+
+  const setLeaves = (path: string, value: unknown): void => {
+    if (!isPlainObject(value)) {
+      leaves.set(path, value);
+      return;
+    }
+    for (const [key, member] of Object.entries(value)) setLeaves(`${path}.${key}`, member);
+  };
+
+  // space state keeps an object only as its leaves
+  const valueAt = (path: string): unknown => {
+    if (leaves.has(path)) return leaves.get(path);
+    let built: Branch | undefined;
+    for (const [leaf, value] of leaves) {
+      if (!leaf.startsWith(`${path}.`)) continue;
+      const keys = leaf.slice(path.length + 1).split(".");
+      const last = keys.pop() as string;
+      built ??= {};
+      let node = built;
+      for (const key of keys) {
+        const next = node[key];
+        if (!isPlainObject(next)) node[key] = {};
+        node = node[key] as Branch;
+      }
+      node[last] = value;
+    }
+    return built;
+  };
+
+  const settle = (watched: string, live: boolean): void => {
+    const waiting = pending.get(watched);
+    if (waiting) clearTimeout(waiting.timer);
+    const anyLive = live || (waiting?.live ?? false);
+    const timer = setTimeout(() => {
+      pending.delete(watched);
+      const value = valueAt(watched);
+      if (!(screens.get(watched) ?? []).every((admits) => admits(value, anyLive))) return;
+      for (const onChange of watchers.get(watched) ?? []) onChange(value, anyLive);
+    }, SETTLE_MS);
+    pending.set(watched, { live: anyLive, timer });
+  };
+
+  const apply = (changes: StateChange[], full: boolean): void => {
+    if (full) leaves.clear();
+    for (const { path, value, deleted } of changes) {
+      for (const leaf of [...leaves.keys()]) if (under(leaf, path)) leaves.delete(leaf);
+      if (!deleted) setLeaves(path, value);
+    }
+    for (const watched of new Set([...watchers.keys(), ...screens.keys()])) {
+      // a snapshot on joining only catches up, so its changes are not live
+      if (full || changes.some(({ path }) => under(path, watched) || under(watched, path))) settle(watched, !full);
+    }
+  };
+
+  scene.On("space-state", (event) => apply(event.detail.changes, event.detail.full));
+
+  const keepLocally = (path: string, value: unknown): void => apply([{ path, value, deleted: value === undefined }], false);
+  const writes = queueStateWrites((path, value) => scene.SpaceStateSet(path, value), keepLocally);
+
+  const store: Store = {
+    shared: false,
+    writing: writes.pending,
+    watch(path, onChange) {
+      watchers.set(path, [...(watchers.get(path) ?? []), onChange]);
+    },
+    screen(path, admits) {
+      screens.set(path, [...(screens.get(path) ?? []), admits]);
+    },
+    async read(path, feature) {
+      const known = valueAt(path);
+      if (known !== undefined || !store.shared) return known;
+      try {
+        const value = await scene.SpaceStateGet(path);
+        return valueAt(path) ?? value;
+      } catch (error) {
+        console.warn(TEXT.store.readFailed(feature, path, errorCode(error)));
+        return undefined;
+      }
+    },
+    async write(path, value, feature, allowed) {
+      await store.share(path, value, feature, allowed);
+    },
+    async share(path, value, feature, allowed = () => true) {
+      if (!allowed()) return false;
+      if (!store.shared) {
+        keepLocally(path, value);
+        return false;
+      }
+      return writes.share(path, value, feature, () => store.shared && allowed());
+    },
+  };
+  return store;
+}
+
+export async function sharedStateAvailable(scene: StateScene, probePath: string, keptLocally: string): Promise<boolean> {
+  try {
+    await scene.SpaceStateGet(probePath);
+    return true;
+  } catch (error) {
+    console.warn(TEXT.store.unavailable(errorCode(error), keptLocally));
+    return false;
+  }
+}

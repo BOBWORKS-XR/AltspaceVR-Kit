@@ -1,0 +1,6 @@
+{
+  "minTokens": 50,
+  "reporters": ["console"],
+  "gitignore": true,
+  "noTips": true
+}

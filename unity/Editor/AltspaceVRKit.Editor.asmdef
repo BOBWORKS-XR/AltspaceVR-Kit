@@ -1,0 +1,14 @@
+{
+  "name": "AltspaceVRKit.Editor",
+  "rootNamespace": "AltspaceVRKit",
+  "references": ["BS.SDK", "Banter.VisualScripting", "Unity.VisualScripting.Core", "Unity.VisualScripting.Flow"],
+  "includePlatforms": ["Editor"],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": true,
+  "precompiledReferences": ["Newtonsoft.Json.dll"],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

@@ -1,0 +1,210 @@
+import { errorCode } from "../sdk/errors.ts";
+import { readTagged, senderOf } from "../sdk/oneShots.ts";
+import { sameStoredValue } from "../sdk/store.ts";
+import { TEXT } from "../text.ts";
+import type { HostedRoom, HostHeartbeat } from "./room.ts";
+
+// `fromAdmin` is the one-shot's word that the world's owner sent it, and null for a press made on the host's own page
+type RequestHandler<Request> = (request: Request, by: string, fromAdmin: boolean | null) => void;
+
+export interface Requests<Request> {
+  send(request: Request): void;
+  serve(handler: RequestHandler<Request>): void;
+}
+
+export interface RequestChannel<Request> {
+  tag: string;
+  read(message: Record<string, unknown>): Request | null;
+  // whether the state the request asks for has appeared, so it needs sending no more
+  answered(request: Request): boolean;
+}
+
+export interface RequestPacing {
+  confirmWithinSeconds?: number;
+  resendsToSameHost?: number;
+  requestsPerSecond?: number;
+  // the host's heartbeat, so a new host gets only the presses its predecessor may not have heard
+  heartbeat?: HostHeartbeat;
+}
+
+// a one-shot can be lost, so a press whose state hasn't appeared by then goes to the same host again
+export const CONFIRM_WITHIN_SECONDS = 2;
+// a press the host turned down never shows its state, so the same host is asked only this many more times
+export const RESENDS_TO_SAME_HOST = 2;
+// more distinct presses than a hand makes, so only a page that bypasses the queue's own pacing reaches it
+export const REQUESTS_PER_SECOND = 8;
+// a one-shot arrives well within this, so a press sent this long before the host was last heard from reached them
+const IN_FLIGHT_MS = 1000;
+const HOST_CHECK_MS = 500;
+// a press this old is past sending again, whoever runs the game by then
+const KEPT_MS = 30_000;
+const SECOND_MS = 1000;
+
+interface Pressed<Request> {
+  request: Request;
+  pressId: string;
+  pressedAt: number;
+  sentTo: string | null;
+  sentAt: number;
+  resends: number;
+}
+
+// who runs the space (owner, staff, group moderators) by the player's own app, which can fake it: fit to decide what to show
+export function isSpaceAdmin(users: Record<string, BS.UserData | undefined>, uid: string): boolean {
+  return Object.values(users).some((user) => user?.uid === uid && user.isSpaceAdmin === true);
+}
+
+interface SeenPress {
+  at: number;
+  request: object;
+  repeats: number;
+}
+
+// Counts each sender's new presses over the last second; the same press again (a resend, served or turned down) is free.
+function capPerSender(
+  game: HostedRoom,
+  perSecond: number,
+  rememberMs: number,
+  freeRepeats: number,
+): (uid: string, pressId: unknown, request: object, now: number) => boolean {
+  const senders = new Map<string, { seen: Map<string, SeenPress>; counted: number[] }>();
+  const warned = new Set<string>();
+  return (uid, pressId, request, now) => {
+    const sender = senders.get(uid) ?? { seen: new Map<string, SeenPress>(), counted: [] };
+    senders.set(uid, sender);
+    for (const [press, first] of sender.seen) if (now - first.at >= rememberMs) sender.seen.delete(press);
+    // a message that names no press of the queue's own counts as a new one every time
+    const press = typeof pressId === "string" ? pressId : null;
+    // a resend carries the press it repeats, so an id reused for another request is a new press
+    const firstSeen = press === null ? undefined : sender.seen.get(press);
+    const repeat = firstSeen !== undefined && sameStoredValue(firstSeen.request, request);
+    // a page repeats a press only as often as it resends, so more repeats under one id are a flood and count as presses
+    if (repeat && firstSeen.repeats < freeRepeats) {
+      firstSeen.repeats += 1;
+      return true;
+    }
+    sender.counted = sender.counted.filter((at) => now - at < SECOND_MS);
+    if (sender.counted.length < perSecond) {
+      sender.counted.push(now);
+      if (press !== null && !repeat) sender.seen.set(press, { at: now, request, repeats: 0 });
+      return true;
+    }
+    if (!warned.has(uid)) {
+      warned.add(uid);
+      console.warn(TEXT.requests.tooMany(game.nameOf(uid), uid, perSecond));
+    }
+    return false;
+  };
+}
+
+// Each press names the state it wants, so one sent again after the host did act on it is turned down as a duplicate.
+export function wireRequests<Request extends object>(
+  scene: BS.Scene,
+  game: HostedRoom,
+  channel: RequestChannel<Request>,
+  {
+    confirmWithinSeconds = CONFIRM_WITHIN_SECONDS,
+    resendsToSameHost = RESENDS_TO_SAME_HOST,
+    requestsPerSecond = REQUESTS_PER_SECOND,
+    heartbeat,
+  }: RequestPacing = {},
+): Requests<Request> {
+  let handler: RequestHandler<Request> | null = null;
+  let pressed: Pressed<Request>[] = [];
+  // the count restarts when a page reloads, so each load's ids carry when it loaded
+  const loadId = Date.now().toString(36);
+  let pressCount = 0;
+  let firstSends: number[] = [];
+  let askedHost = game.host;
+  let lastHeard = Date.now();
+  // a press goes at most this long after it was first sent, so the host remembers it that long to know its resends
+  const resendHorizonMs = (confirmWithinSeconds * (resendsToSameHost + 1) + 1) * 1000;
+  const withinCap = capPerSender(game, requestsPerSecond, resendHorizonMs, resendsToSameHost);
+  scene.On("one-shot", (event) => {
+    if (!game.isHost() || !handler) return;
+    const message = readTagged(event.detail.data, channel.tag);
+    const request = message ? channel.read(message) : null;
+    const sender = senderOf(scene, event.detail.fromId);
+    if (request && sender && withinCap(sender.uid, message?.pressId, request, Date.now()))
+      handler(request, sender.uid, event.detail.fromAdmin === true);
+  });
+  const deliver = (entry: Pressed<Request>, host: string): void => {
+    entry.sentTo = host;
+    entry.sentAt = Date.now();
+    scene
+      .OneShot({ tag: channel.tag, pressId: entry.pressId, ...entry.request })
+      .catch((error: unknown) => console.warn(TEXT.requests.hostUnreachable(errorCode(error))));
+  };
+  // the queue paces its own first sends to the host's cap, so presses held through a silence never trip it at once
+  const deliverPaced = (entry: Pressed<Request>, host: string, now: number): void => {
+    firstSends = firstSends.filter((at) => now - at < SECOND_MS);
+    if (firstSends.length >= requestsPerSecond) return;
+    firstSends.push(now);
+    entry.resends = 0;
+    deliver(entry, host);
+  };
+  const handleHere = (request: Request): void => {
+    const me = game.me();
+    if (me && handler) handler(request, me, null);
+  };
+  const send = (request: Request): void => {
+    if (game.watchOnly) {
+      console.warn(TEXT.requests.watchOnly);
+      return;
+    }
+    if (game.isHost()) {
+      handleHere(request);
+      return;
+    }
+    const now = Date.now();
+    pressCount += 1;
+    const entry: Pressed<Request> = {
+      request,
+      pressId: `${loadId}.${pressCount}`,
+      pressedAt: now,
+      sentTo: null,
+      sentAt: 0,
+      resends: 0,
+    };
+    pressed = [...pressed.filter((kept) => now - kept.pressedAt < KEPT_MS), entry];
+    if (game.host === null) console.warn(TEXT.requests.choosingHost);
+    else deliverPaced(entry, game.host, now);
+  };
+  // a new host gets the presses made since a little before the old one was last heard, never ones it long since turned down
+  const followHostChange = (): void => {
+    const before = lastHeard - IN_FLIGHT_MS;
+    pressed = pressed.filter((entry) => entry.sentTo === null || entry.pressedAt >= before);
+    for (const entry of pressed) entry.sentTo = null;
+  };
+  setInterval(() => {
+    const now = Date.now();
+    pressed = game.watchOnly
+      ? []
+      : pressed.filter((entry) => now - entry.pressedAt < KEPT_MS && !channel.answered(entry.request));
+    const host = game.host;
+    if (host !== askedHost) {
+      askedHost = host;
+      followHostChange();
+    } else if (host !== null) lastHeard = heartbeat ? heartbeat.heardAt() : now;
+    if (host === null) return;
+    if (game.isHost()) {
+      for (const entry of pressed) handleHere(entry.request);
+      pressed = [];
+      return;
+    }
+    for (const entry of pressed) {
+      if (entry.sentTo !== host) deliverPaced(entry, host, now);
+      else if (now - entry.sentAt >= confirmWithinSeconds * 1000 && entry.resends < resendsToSameHost) {
+        entry.resends += 1;
+        console.log(TEXT.requests.resent(confirmWithinSeconds));
+        deliver(entry, host);
+      }
+    }
+  }, HOST_CHECK_MS);
+  return {
+    send,
+    serve(next) {
+      handler = next;
+    },
+  };
+}

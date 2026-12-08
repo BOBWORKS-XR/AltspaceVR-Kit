@@ -1,0 +1,192 @@
+---
+name: generate-geometry
+description: "Use when building a world's shell, rooms or terrain from code: generated meshes, welded built-in forms, a generated skeleton with props as assets."
+metadata:
+  sdk-checked: "4.0.37"
+  sdk-checked-on: "2026-12-08"
+---
+
+# Generate geometry
+
+## Generated geometry
+
+- Triangle crossings alone miss aligned penetrating boxes and fully enclosed solids. For closed parts with overlapping
+  bounds, also test interior surface samples against the other volume. Signed contacts use outward normals after any
+  coordinate-system reflection. Mutation fixtures include an aligned overlap, a contained solid and detached piping.
+- A facing ray must hit the tested triangle in its own mesh. A distance tolerance alone can report a hidden back face
+  when a front face lies micrometres before it; keep an occluded-face fixture alongside reversed-winding fixtures.
+- Crossing tests miss parallel stacked faces. Use room-space BVH candidates within each triangle's enclosing radius
+  plus the gap tolerance, then clip projected overlap within the plane slab: normals within 10 degrees, gap below
+  5 mm and accumulated overlap above 1 cm2 fail unless the full pair is named with its construction reason. BVH
+  triangle-overlap alone misses separated parallel faces; a 4 mm offset mutation must fail.
+- Split a material after assigning world-scale UV0. Check matching boundary edges for offset and density, including
+  curved split pieces; a UV shift and a scale change must both fail. Different materials meet at construction lines.
+- A dropped solid bulkhead closes from its underside to the room ceiling. Check watertightness, inward-origin rays
+  against its back faces and any geometry inside, then export its simple collider bounds from the same layout.
+
+- Walls, beams, loft, bar and fireplace are generated meshes with metre-based UVs, so tiled textures keep their real size;
+  Unity's primitive cylinders stretch them.
+- Log walls are scribed: each log overlaps the one below by about 7-11 cm. Round logs that only touch (under 4 cm of
+  overlap) show light through wherever the hewn contour dips; such a wall gets a 4 cm chinking board down its middle, hidden
+  inside the logs. Scan every wall for neighbouring logs' vertical overlap after generating one. Rounded edges on wood (railings, stair parts) read as
+  hewn timber; sharp box edges look machined.
+- A generated log beam reads as a pipe if it is a straight, evenly round cylinder. Give it a real taper from butt to tip,
+  a gentle bow of a couple of centimetres, an oval cross-section whose bumps change along the length rather than repeating
+  every ring, and a few knots; keep any face another part rests on flat and where it was. A beam takes the material of the
+  timbers it joins.
+- Joists and beams close under a ceiling throw long baked shadows from lamps just below them; keep them shallow (10 cm
+  rather than 20) where a lamp hangs or sits near the ceiling.
+- Every generated part is closed on all sides, including the side meant to rest against something: a bar shape left open
+  at its base is see-through from behind once it's used as a chair back or seen under a seat. Set such a closing face a
+  few millimetres inside the part (more for deeper parts), so it never shares a plane with what the part rests on or with
+  a neighbour's closing face.
+- Every exported piece is closed wherever a player can see an end: a cut timber gets a flat cap, a sharpened one a real
+  point (not a tiny open ring), since back faces are culled and an open end shows the inside or straight through. The
+  exporters fail on a visible open end; one facing the ground, buried in the model, a flat sheet's rim or a pinhole passes.
+- A closed model can still be see-through: a face wound the wrong way (a bore's end cap, the edge of a band) or a thin
+  shell with no inner side (a coat a player looks up into) shows its culled back. Build a revolved part's faces with one
+  shared winding and turn the sheet as a whole, never face by face from "away from the axis", which says nothing for a
+  flat ring between two radii; when nothing says which side is out, name it. The exporters fail on any part a player can
+  see from behind, looking from every direction down to 40 degrees upward and never from under the model's foot. A
+  glancing graze narrower than the sight lines, or a back with a surface facing the eye within 2 cm behind it (a small
+  solid generated inside out, like a tooth, shows its own far side), is not a hole: leave such parts alone, as turning
+  them or lining them changes how they look. The repair lines thin shells, and leaves out any lining that would lie
+  flush on another surface.
+- Separate parts of one exported model that face the same way (within 10 degrees) stand at least a centimetre apart where
+  they overlap: a staff's leather grip 6 mm off its shaft flickers on Quest. Turn a sleeve's facets half a facet from what
+  it wraps, let a strap or cap overhang its host by a clear margin, or build the two as one surface. The exporters fail on
+  a flush pair a player can see.
+- Glass renders both faces (the material's Render Face set to Both): a canopy, tube or jar is seen from inside and from
+  behind, and one-sided glass vanishes there just like an open-based chair back.
+- **Boxes in a generated mesh meet, never overlap**: a jamb running up into a head, or two worktop runs crossing at a corner,
+  put two faces in one plane and they z-fight. Glass extends a centimetre into its frame, and anything laid flat (rugs,
+  thresholds) sits a few millimetres above the floor.
+- Two builders that each place a surface from the same layout value (a recess's back wall from the shell script, a
+  backdrop from the scene builder, both from the tank's back plane) land in one plane and fight. The later one measures
+  the surface the earlier one built (a ray from inside) and keeps a set clearance from it.
+- Every world runs the kit's flicker scan (`AltspaceVRKit.SceneChecks.FlickerScan` in the Unity package) from a menu and a test, over its
+  standing grid, its seats and the spots players lean in to look (a tank's front), with hairline renderers (strands,
+  wires) named so their aliasing isn't reported. A scan that exists in one world only catches nothing in the others.
+  It leaves out Baked lights not yet baked, which render live and swap in and out under the per-object light limit (4 on Quest; none on Windows Forward+, so check on Quest).
+- A slanted part under a flat one (a picnic table's leaning leg, a brace under a shelf) gets its length from the angle so
+  its top corner ends under the flat part: a round length pokes a corner through the top, and where planks have gaps it
+  shows as a dark slit in the gap. Keep the foot where it stands and solve for the length.
+- Every part of a generated model is a thing a player could name. A lone block added as a stand-in (a cup, a box) reads
+  as a stray cube; model the thing or leave it out.
+- A layer laid over another surface (ash on a hearth, a rug on rough stone) clears the highest point of what's under it,
+  measured by raycasting down onto it, not its nominal height: a few millimetres of difference shows through a thin layer
+  as ragged holes that shift with the view.
+- Ash and charcoal use a scanned texture (a desaturated crop of scanned ground); procedural ash textures never read as ash.
+- Where two building parts meet (a lower roof against a taller gable), stop each inside the other's wall, never flush with
+  a visible face; close any gap you can see through with a hidden backing board just behind the visible surface.
+- A log course cut for an opening on the floor above still has to reach the ceiling of the room below: where a lower
+  ceiling meets a wall, the band between the top log's crest and the ceiling shows whatever is behind it. Fill the cut with
+  a piece of the same course, trimmed level just under the opening's threshold.
+- Every step and stair, however small (a stair flight, a raised cockpit, a dais), gets a slope collider players walk
+  instead: a plane through the step edges from the lower floor to the upper one, with the steps themselves visible but not
+  solid. Steps as colliders catch feet on every riser and make climbing them awkward in VR.
+- A generated structure writes its own collider boxes beside its mesh (centre plus three half-axes in the model's space),
+  and the scene's hook-up attaches them under the placed model: rebuilding the model rebuilds its colliders, and a box on
+  a moving piece (a gate leaf) moves with it. Boxes only where people would walk through something or stand on it.
+- An opening for a door is cut to the door's own size: a wider gap filled with a separate header block shows a different
+  strip of whatever lies behind on each side of the door, and the filler stands proud of the wall.
+- Occluder Static only on closed solid shell (see [cull-what-cannot-be-seen](../cull-what-cannot-be-seen/SKILL.md)).
+
+## Generated skeleton, props as assets
+
+A generated world splits in two, so big changes are one rerun and small ones never need one:
+
+- **The skeleton is generated**: rooms, walls, floors, ceilings, ribs, pipes, windows, doors, the light panels built into
+  ceilings, signs and decals. Rebuilding it replaces it whole.
+- **Everything placed inside is its own asset**: furniture, consoles, terminals, racks, lockers, crates. The generator
+  builds each design once around its own origin and exports a model per design: the visible mesh, a collider-only mesh and
+  any blink groups, plus a layout file with the design's seats in its own space and a suggested starting spot per copy. The
+  rebuild makes a prefab per design and places each suggested spot once, keeping a ledger of what it has placed, so a copy
+  moved, duplicated or deleted by hand stays that way; updating a design updates every copy where it stands, and rebuilding
+  the skeleton never touches them. To move a copy to a changed suggested spot, delete it and its ledger line, then
+  update: the ledger keeps a placed copy from ever being placed again.
+- Checks that span both run on the scene as it stands, props included: seat feet, exits and headroom, light probes and the
+  teleport guards. The generator's z-fight scan places each prop at its suggested spot, so a cupboard built flush against a
+  wall is still caught.
+- A lamp that stands out from a wall or ceiling (a bulkhead lamp, a desk lamp) is a prop that carries its own light: the
+  design lists the light in its own space, the prefab holds it beside the housing, so moving or copying the lamp moves its
+  light too (rebake after). The fixture is lightmapped at a raised Scale In Lightmap with shadow casting off (Bakery then
+  leaves it out as an occluder), so it bakes lit like the wall behind it without blocking its own light; probe-lit, a
+  small fixture takes the dark average of probes metres away and reads as a black lump on a lit wall.
+- A sound that belongs to a prop (radio chatter at a console) is declared by the design like its light: a looping 3D
+  source on the prefab with a short linear range, so it moves with the prop and is only heard standing at it. Occasional
+  ship sounds (hull creaks, something in the ducts) are silent sources at several spots that the page plays one at a time
+  after a random gap, picked per player; a creak that carries through decks gets a partial spatial blend and a long range.
+- Set dressing that an in-world screen reports on (a containment list, a crew manifest) is laid out from the same table
+  the screen is drawn from, so a tube the screen calls breached is the broken one and the two can't drift apart.
+- A builder that runs along a wall (a counter, a locker bank) takes a start, a run direction and the way it faces; a run
+  that turns the other way starts from its far end, so one local layout covers both.
+- Liquid that should feel alive: bubbles as thin shells inside the liquid carrying a sparse tiling alpha texture (unlit,
+  drawn just before the liquid so the liquid tints them), scrolled upward by a clip on the material's `_BaseMap_ST`; what
+  floats in it as its own part with a slow looping drift (centimetres, a few degrees), each container's loop a different
+  length so none move in step. Anything hung from the lid reaches into the lid, so the drift never shows a gap.
+- Foliage is leaf cards cut out of a leaf sheet (alpha clip, both sides drawn). Dense random cards always end up with two
+  lying nearly flat against each other somewhere, so a card that would is re-angled before it is placed, and repeated
+  growth (vines up a trellis) climbs in steps of its own per vine, never in step with its neighbours.
+- A run that stands against a wall (counters, shelves) is declared on its room as a wall feature, from the same table the
+  layout places it with, so the wall behind it gets no ribs, trim or kick plate for it to cut through. A hanging fixture
+  over a table sits between the ceiling's light panels and hangs on rods that clear them. Anything spanning a ceiling
+  (a light panel, a frame rib across it, a pipe) is left out wherever it would cross an opening in it (a ladder's hole),
+  with a few centimetres to spare; anything rising into a ceiling (a reactor's collar) keeps the light panels clear too.
+  Check a new opening by looking up through it from below, and down through it from above.
+- A fixture that hangs from a beam reads its spot from the same list the beam is built from, and a clash is fixed by
+  resizing the fixture before moving its support: a moved beam has to clear every arch and wall it now crosses, and the
+  build fails on a hanger with no beam over it or a beam that anything else passes through.
+- Equipment needs its own finish: painted with the hull's panel texture (its seams and blotches), a console reads as part of
+  the wall. A lamp board reads as fitted equipment when it is a framed field of inset dark plates, each with a printed
+  legend, mostly lamps standing proud of the plate and now and then a plate of toggles and knobs instead. Printed marks sit
+  at least 1.5 mm off what they're printed on, clear of the z-fight scan's tolerance. Nothing is mounted where a monitor
+  stands over the board (its bezel's footprint plus a margin), and the rest of the board stays; lamps running under a
+  screen read as clipping. The frame fits the blocks it holds, so no empty strip shows inside it.
+- Every surface bigger than a hand wears a tiling texture family (panel seams, rivets, grime, wear), never a flat palette
+  colour: one plain surface beside the textured world reads as an untextured placeholder. Palette colours are for small
+  parts (lamps, handles, knobs, legends). A new finish gets its own family and texture; family keys stay out of the palette,
+  because the palette is laid out in sorted key order and one added key shifts every cell after it, out of step with the
+  palette texture the deck already uses. Every model's palette UVs belong to the palette of the run that wrote it, so a
+  run that changes the palette texture has every model in the project copied from that same run, not only the designs
+  that changed: a model left from an older run lands its parts on other cells and shows them as wrong or glowing colours.
+  A family's material `<prefix>_<family>` with no remap on its model (deck or prop) maps
+  to the world material named `<family>.mat`, so a new finish needs only its texture pair and that material. Measure which
+  flat keys cover the most prop area (sum face areas per key from the generated designs) before choosing what to texture.
+- Blinking lamps: the lamps that blink go into a few blink-group meshes per design, each with a Legacy `Animation` looping a
+  clip that switches its `MeshRenderer` (`m_Enabled`, constant keys). Each group gets its own rhythm and loop length (a
+  status lamp that drops out now and then, a slow pulse, bursts of chatter), seeded per design, so boards never fall into
+  step. Culling Always Animate, since a renderer the clip switched off counts as unseen and Based On Renderers freezes it
+  dark; keep blink groups out of Contribute GI so their glow doesn't bake. About one lamp in nine blinking looks alive
+  without turning the board into a light show.
+- A warning strobe (a beacon on a wall) blinks in a group of its own after the ordinary ones, a sharp double flash about
+  once a second, every strobe of the design in step; its lens flashes over a dark lens, so it never leaves a hole when off.
+  Adding the group past the ordinary three leaves designs that spread lamps over those three by count untouched.
+- Every way into a room carries the room's name on the side it is approached from, beside the opening (a projecting blade
+  sign above the door plate), including openings between rooms and stair feet; an opening onto no walkable space (a lift
+  shaft) gets none, and a lift landing gets its sign inside beside the gate. A deck whose signs would overflow the sign
+  atlas gets a sheet of its own with its own material, and its signs live with that deck's hub so they draw anywhere on it.
+- A "you are here" deck plan is a wall prop drawn from the generator's own room table, so it can't drift from the rooms:
+  the deck's spaces, doorways and shafts, the reader's room lit up and a marker where they stand. It is turned so the way
+  its reader faces is up (a plan on a south wall is turned half round), which keeps left and right true on the wall.
+  Hang it on a long wall only, above the hand-height trim, with a small lamp of its own over it. Choose each spot by
+  casting rays over the plaque's footprint from where its reader stands: every ray must reach the wall at one depth, so no
+  rib, plate, sign or prop sits in front.
+- A mesh made in code gets tangents (`RecalculateTangents`) whenever its material is normal-mapped: without them the
+  lighting barely follows the surface, and a dent or bevel reads flat.
+- A printed face (a screen, a plan) is wound with its right as `(-toward_reader) × up`; the other way round it faces the
+  wall and is culled, leaving only its frame.
+
+- Check a generated shell's facing in Unity, not only in Blender: Blender shades both sides, so a floor exported facing
+  down looks right in its renders while Unity culls it from above and a teleport falls through its collider. Sum each
+  floor and ceiling piece's triangle normals (`Cross(b - a, c - a)`) in Unity: floors point up, ceilings down.
+- Light glowing through a soft material (lights in cotton) is cheaper and surer as per-vertex falloff written by the
+  scene builder (one light per vertex colour channel, each normalised to peak at 1 where it nears the surface) than as
+  a Cycles bake, which can come out empty with no error.
+
+## SDK docs
+
+The SDK's own pages are the source of truth for component fields, limits and APIs; read the page before relying on an API fact here.
+
+- [reference/performance.md](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/reference/performance.md)
+- [components/rendering.md](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/components/rendering.md)

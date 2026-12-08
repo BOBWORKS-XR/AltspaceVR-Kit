@@ -1,0 +1,88 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { describe, it } from "node:test";
+import genre from "../checks/world-words.json" with { type: "json" };
+import {
+  constructsUi,
+  filesUnder,
+  importsOutside,
+  jsDocBlocks,
+  moduleScopeMutables,
+  sentences,
+  singleLetterNames,
+  stackedComments,
+  watchesTransformDirectly,
+  worldWords,
+} from "../checks/style-rules.ts";
+
+const kitRoot = path.join(import.meta.dirname, "..");
+const under = (folder: string, extensions: readonly string[]): string[] => filesUnder(path.join(kitRoot, folder), extensions);
+
+const sourceFiles = [...under("src", [".ts"]), ...under("checks", [".ts"])];
+const scriptFiles = [...under("checks", [".mjs"]), ...under("scripts", [".mjs"])];
+const checkedFiles = [...sourceFiles, ...scriptFiles, ...under("test", [".ts"])];
+
+const manifest = JSON.parse(fs.readFileSync(path.join(kitRoot, "package.json"), "utf8")) as {
+  dependencies?: Record<string, string>;
+  devDependencies?: Record<string, string>;
+};
+const dependedOn = Object.keys({ ...manifest.dependencies, ...manifest.devDependencies });
+
+const rootFiles = [
+  "README.md",
+  "ARCHITECTURE.md",
+  "package.json",
+  "biome.jsonc",
+  "knip.json",
+  "tsconfig.json",
+  "tsconfig.build.json",
+].map((name) => path.join(kitRoot, name));
+// the list itself is the one place its words may appear
+const shippedFiles = [
+  ...checkedFiles,
+  ...under("checks", [".json", ".jsonc", ".yml"]).filter((file) => path.basename(file) !== "world-words.json"),
+  ...under(".github", [".yml"]),
+  ...rootFiles.filter((file) => fs.existsSync(file)),
+];
+
+describe("comment rules", () => {
+  it("has no stacked // lines", () => assert.deepEqual(stackedComments(kitRoot, checkedFiles), []));
+  it("has no JSDoc blocks", () => assert.deepEqual(jsDocBlocks(kitRoot, checkedFiles), []));
+});
+
+describe("code rules", () => {
+  it("has no module-scope let or var in src or checks", () => assert.deepEqual(moduleScopeMutables(kitRoot, sourceFiles), []));
+  it("has no single-letter names outside for loops", () => assert.deepEqual(singleLetterNames(kitRoot, checkedFiles), []));
+});
+
+describe("sdk rules", () => {
+  it("watches transforms only through watchTransform", () =>
+    assert.deepEqual(
+      watchesTransformDirectly(
+        kitRoot,
+        sourceFiles.filter((file) => !file.endsWith(path.join("sdk", "transformWatch.ts"))),
+      ),
+      [],
+    ));
+});
+
+describe("text rules", () => {
+  it("keeps every sentence in src/text.ts", () => {
+    const outsideCatalog = under("src", [".ts"]).filter((file) => path.relative(kitRoot, file) !== path.join("src", "text.ts"));
+    assert.deepEqual(sentences(kitRoot, outsideCatalog), []);
+  });
+});
+
+describe("ui rules", () => {
+  it("draws panels and radial buttons only in src/ui", () => {
+    const primitives = path.join(kitRoot, "src", "ui") + path.sep;
+    const outside = sourceFiles.filter((file) => !file.startsWith(primitives));
+    assert.deepEqual(constructsUi(kitRoot, outside), []);
+  });
+});
+
+describe("kit rules", () => {
+  it("names no world's things", () => assert.deepEqual(worldWords(kitRoot, shippedFiles, genre.words), []));
+  it("imports nothing from a world", () => assert.deepEqual(importsOutside(kitRoot, checkedFiles, dependedOn), []));
+});

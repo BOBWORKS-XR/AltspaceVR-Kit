@@ -1,0 +1,22 @@
+{
+  // 130 is the width the code is written to; a narrower one would rewrap a tenth of it for nothing.
+  "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 130, "lineEnding": "lf" },
+  "javascript": { "formatter": { "quoteStyle": "double", "semicolons": "always", "trailingCommas": "all" } },
+  // Imports are grouped by what they belong to, not by the alphabet, so nothing reorders them.
+  "assist": { "enabled": false },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "preset": "recommended",
+      "security": "on",
+      "style": {
+        // noUncheckedIndexedAccess types every index as possibly undefined; `!` after a bounds check is how the code says it looked.
+        "noNonNullAssertion": "off"
+      },
+      "suspicious": {
+        // Two modules that need each other at load time start in whichever order the first import happens to pick; a type-only import is erased and does not count.
+        "noImportCycles": "error"
+      }
+    }
+  }
+}

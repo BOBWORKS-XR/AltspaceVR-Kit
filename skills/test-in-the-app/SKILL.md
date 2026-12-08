@@ -1,0 +1,68 @@
+---
+name: test-in-the-app
+description: "Use when a world must be tested where Play mode can't reach it: in the real Windows or Quest app, driven by an agent through the app's own MCP server (move, look, click, grab, read state and snapshots), with QA hooks in the page and the app's log."
+metadata:
+  sdk-checked: "4.0.37"
+  sdk-checked-on: "2026-12-08"
+---
+
+# Test in the app
+
+The Windows and Quest apps carry an MCP server that lets an agent play: it moves, teleports, points, clicks, grabs,
+types, speaks, takes snapshots of what it sees and reads the room's state. It tests what Play mode can't: the uploaded
+world, the real player rig (hands, head, feet), the app's caching and the page as the app runs it. The SDK documents it
+well; follow its pages for setup on each agent and system, the tool list and the test loop:
+
+- `reference/ai-agents-mcp.md`: starting the app with MCP (Windows and Quest), connecting each agent, the automated test
+  loop, QA hooks in the page, reading the logs, two players at once, and what it can't tell you.
+- `reference/mcp-tools.md`: every tool and event, with what each argument means.
+
+## Kit notes
+
+- The agent plays as the creator's account and speaks as them: ask before using `say` in a space with people, and test
+  in a private instance or an empty world.
+- Every world's page carries the SDK's `?qa` hook pattern: checks that print `[QA] PASS` / `[QA] FAIL` lines and end
+  with `[QA] DONE`, so an agent opens `<world address>?qa=1` and reads the result from the log. A hook never gives
+  anything away or changes anything for other players, since anyone can open the address.
+- A test that needs the real rig goes here, never to Play mode, whose desktop player has only the `BSLocalCharacter`
+  body: whether hands fire a trigger zone, distance grab and ownership, seats, teleport arcs, and how far the camera
+  draws.
+- Frame rate, comfort and how it feels still take a person in a headset ([measure-performance](../measure-performance/SKILL.md)).
+
+## Starting and reloading
+
+Built into the Windows and Quest apps, off by default (Quest setup: the SDK's `reference/ai-agents-mcp.md`). Start the app with
+`Altspace MCP.cmd` in its Steam install folder (not the app's own `.exe` from an agent's
+terminal: it sets `ELECTRON_RUN_AS_NODE`, which leaves spaces stuck on Loading). If the port moved, see
+`greenfield-mcp\endpoint.json` in the app's folder under `LocalLow\SideQuest\`. The agent plays as the user's account
+and speaks as them: ask before using `say` in a space with people.
+
+- To load a fresh upload in the app driven by the altspace MCP, run the launcher again with the world's address (`"Altspace MCP.cmd" "https://<world address>/?qa=1"`): a running MCP app goes there instead of starting twice. Check the log for `[DeepLink] Accepted` (Rejected sends it to the public home space: stop) and confirm the room in `get_state`. The fallback is the client's own menu: open it (left
+  `menu` button or Esc), Worlds > My worlds > the world > Enter World, finding each button in a snapshot; confirm the
+  room in `get_state` before testing. The MCP has no "go to world" call.
+
+## The app's log
+
+- The Windows app logs to `Player.log` in the app's folder under `%USERPROFILE%\AppData\LocalLow\SideQuest\` (the run before in
+  `Player-prev.log`), the page's console included (`[Ora JS]`). A feature that works for everyone but one player
+  (video screens that stay dark) is often a script the page couldn't load: look for `failed to load`, then resolve
+  that host. A home DNS filter such as a Pi-hole answers `0.0.0.0` for a blocked one; allow the exact domain and its
+  CNAME target, and flush the PC's DNS cache.
+
+## To explore
+
+Not yet proven in a world; work these out and write them here:
+
+- The Quest app's MCP setup (an `.env` file and a token over `adb forward`) and two players at once (Windows app plus
+  Quest, two accounts).
+- The open questions the skills keep a measured workaround for, each a short test once the MCP runs: whether a hand
+  fires a trigger zone (a 20 cm trigger at 1.0 m logging `detail.tag`); whether a first distance pull from a player who
+  never held a synced object takes ownership (two clients); and how far the Windows app draws with no Scene Settings
+  clipping plane (cubes at 100, 300 and 1,000 m).
+
+## SDK docs
+
+The SDK's own pages are the source of truth for component fields, limits and APIs; read the page before relying on an API fact here.
+
+- [reference/ai-agents-mcp.md](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/reference/ai-agents-mcp.md)
+- [reference/mcp-tools.md](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/reference/mcp-tools.md)

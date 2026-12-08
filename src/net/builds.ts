@@ -1,0 +1,186 @@
+import { type Store, sameStoredValue } from "../sdk/store.ts";
+import type { HostedRoom } from "./room.ts";
+
+export interface BuildStamp {
+  id: string;
+  builtAt: number;
+  // a world bumps it whenever shared state, one-shot formats or rules change in a way older code can't follow
+  compatibility: number;
+  // the version players read, which never decides anything; empty from a build that carries none
+  version: string;
+}
+
+// the first line of a world's bundle, which its build script writes and every page reads back from the live script
+export const BUILD_BANNER = "// build ";
+
+const TEXT_LENGTH_LIMIT = 64;
+
+export function buildBanner(stamp: BuildStamp): string {
+  return `${BUILD_BANNER}${JSON.stringify(stamp)}`;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+const shortText = (value: unknown): string => (typeof value === "string" && value.length <= TEXT_LENGTH_LIMIT ? value : "");
+
+export function readBuildStamp(value: unknown): BuildStamp | null {
+  if (!isRecord(value)) return null;
+  const { id, builtAt, compatibility, version } = value;
+  if (typeof id !== "string" || id.length === 0 || id.length > TEXT_LENGTH_LIMIT) return null;
+  if (typeof builtAt !== "number" || !Number.isFinite(builtAt)) return null;
+  if (typeof compatibility !== "number" || !Number.isInteger(compatibility) || compatibility < 0) return null;
+  // a page built before stamps carried a version still takes part in the room, its version unknown
+  return { id, builtAt, compatibility, version: shortText(version) };
+}
+
+export function readBuildBanner(text: string): BuildStamp | null {
+  const firstLine = text.split("\n", 1)[0] ?? "";
+  if (!firstLine.startsWith(BUILD_BANNER)) return null;
+  try {
+    return readBuildStamp(JSON.parse(firstLine.slice(BUILD_BANNER.length)));
+  } catch {
+    return null;
+  }
+}
+
+// a higher compatibility always wins, so a page never hands the game to code that can't read what the room holds
+export function newerBuild(stamp: BuildStamp, than: BuildStamp): boolean {
+  if (stamp.compatibility !== than.compatibility) return stamp.compatibility > than.compatibility;
+  if (stamp.builtAt !== than.builtAt) return stamp.builtAt > than.builtAt;
+  return stamp.id > than.id;
+}
+
+export interface AnnouncedBuild extends BuildStamp {
+  // a page that can't follow the room's build announces it, so it never enters the line of hosts
+  watchOnly: boolean;
+}
+
+function readAnnouncement(value: unknown): AnnouncedBuild | null {
+  const stamp = readBuildStamp(value);
+  return stamp && isRecord(value) ? { ...stamp, watchOnly: value.watchOnly === true } : null;
+}
+
+// every player's announced build, by uid, from the value under the world's builds path
+export function roomBuilds(value: unknown): Map<string, AnnouncedBuild> {
+  const builds = new Map<string, AnnouncedBuild>();
+  if (!isRecord(value)) return builds;
+  for (const [uid, entry] of Object.entries(value)) {
+    const announced = readAnnouncement(entry);
+    if (announced) builds.set(uid, announced);
+  }
+  return builds;
+}
+
+function newestOf(builds: ReadonlyMap<string, BuildStamp>, room: ReadonlySet<string>): BuildStamp | null {
+  let newest: BuildStamp | null = null;
+  for (const [uid, stamp] of builds) if (room.has(uid) && (newest === null || newerBuild(stamp, newest))) newest = stamp;
+  return newest;
+}
+
+// Who may host, best first: the room's or stored state's highest compatibility only, never a watcher, newest build first.
+export function hostLine(
+  builds: ReadonlyMap<string, AnnouncedBuild>,
+  room: ReadonlySet<string>,
+  storedCompatibility: number | null = null,
+  // any page can write an announcement, so one above every compatibility this page can vouch for elects nobody
+  vouchedUpTo: number = Number.POSITIVE_INFINITY,
+): string[] {
+  const sorted = [...room].sort();
+  const ceiling = Math.max(vouchedUpTo, storedCompatibility ?? 0);
+  const present = sorted.flatMap((uid) => {
+    const announced = builds.get(uid);
+    return announced && announced.compatibility <= ceiling ? [{ uid, announced }] : [];
+  });
+  // a room of pages built before builds were announced still elects someone
+  if (present.length === 0 && storedCompatibility === null) return sorted;
+  const highest = Math.max(storedCompatibility ?? 0, ...present.map(({ announced }) => announced.compatibility));
+  return present
+    .filter(({ announced }) => announced.compatibility === highest && !announced.watchOnly)
+    .sort((left, right) =>
+      newerBuild(left.announced, right.announced) ? -1 : newerBuild(right.announced, left.announced) ? 1 : 0,
+    )
+    .map(({ uid }) => uid);
+}
+
+export interface BuildAnnouncing {
+  // each player's build sits under it at the player's uid
+  buildsPath: string;
+  build: BuildStamp;
+  // the compatibility number the world's stored state was written by, so an older page never hosts over it
+  storedCompatibility?: () => number | null;
+}
+
+export interface RoomBuilds {
+  mine: BuildStamp;
+  announce(): Promise<void>;
+  announceWatchOnly(): Promise<void>;
+  hostLine(): string[];
+  // the live script's build, read back from the server, which vouches for its compatibility as no announcement can
+  confirmLive(stamp: BuildStamp): void;
+  storedCompatibility(): number | null;
+  buildOf(uid: string): AnnouncedBuild | undefined;
+  newestInRoom(): BuildStamp | null;
+  prune(): Promise<void>;
+  onChange(listener: () => void): void;
+}
+
+const FEATURE = "Builds";
+// an announcement that never reached space state leaves this page out of everyone else's line, so it goes again
+const ANNOUNCE_RETRY_MS = 5000;
+
+export async function wireBuilds(
+  store: Store,
+  game: HostedRoom,
+  { buildsPath, build, storedCompatibility = () => null }: BuildAnnouncing,
+): Promise<RoomBuilds> {
+  let entries: Record<string, unknown> = {};
+  let builds = new Map<string, AnnouncedBuild>();
+  let liveCompatibility = 0;
+  let mine: AnnouncedBuild | null = null;
+  const listeners: (() => void)[] = [];
+  const take = (value: unknown): void => {
+    entries = isRecord(value) ? { ...value } : {};
+    builds = roomBuilds(entries);
+  };
+  let retrying = false;
+  const announceAs = async (entry: AnnouncedBuild): Promise<void> => {
+    mine = entry;
+    const me = game.me();
+    if (!me || (await store.share(`${buildsPath}.${me}`, entry, FEATURE)) || retrying || !store.shared) return;
+    retrying = true;
+    setTimeout(() => {
+      retrying = false;
+      if (mine) void announceAs(mine);
+    }, ANNOUNCE_RETRY_MS);
+  };
+  take(await store.read(buildsPath, FEATURE));
+  store.watch(buildsPath, (value) => {
+    take(value);
+    const me = game.me();
+    // a prune rewrites every entry at once and a failed write never lands, so a page missing from the room says so again
+    if (mine && me && !sameStoredValue(entries[me], mine)) void announceAs(mine);
+    for (const listener of listeners) listener();
+  });
+  return {
+    mine: build,
+    announce: () => announceAs({ ...build, watchOnly: mine?.watchOnly ?? false }),
+    announceWatchOnly: () => announceAs({ ...build, watchOnly: true }),
+    hostLine: () => hostLine(builds, game.room(), storedCompatibility(), Math.max(build.compatibility, liveCompatibility)),
+    confirmLive(stamp) {
+      liveCompatibility = Math.max(liveCompatibility, stamp.compatibility);
+    },
+    storedCompatibility,
+    buildOf: (uid) => builds.get(uid),
+    newestInRoom: () => newestOf(builds, game.room()),
+    async prune() {
+      const room = game.room();
+      if (Object.keys(entries).every((uid) => room.has(uid))) return;
+      await store.write(buildsPath, Object.fromEntries(Object.entries(entries).filter(([uid]) => room.has(uid))), FEATURE);
+    },
+    onChange(listener) {
+      listeners.push(listener);
+    },
+  };
+}

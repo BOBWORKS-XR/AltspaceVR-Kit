@@ -1,0 +1,41 @@
+name: skill review
+
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+# Reads the repository and keeps one open issue listing the skills the SDK has moved past.
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    steps:
+      # Pinned by commit, not tag: a tag can be moved to point at other code.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+      - name: List skills the SDK has moved past
+        id: review
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if node scripts/check-sdk-docs.mjs --out skill-review.md; then echo "stale=false" >> "$GITHUB_OUTPUT"
+          else echo "stale=true" >> "$GITHUB_OUTPUT"; fi
+      - name: Keep the review issue current
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STALE: ${{ steps.review.outputs.stale }}
+        run: |
+          title="Skills to review against the SDK"
+          number=$(gh issue list --state open --search "in:title \"$title\"" --json number,title --jq ".[] | select(.title == \"$title\") | .number" | head -n 1)
+          if [ "$STALE" = "true" ]; then
+            if [ -n "$number" ]; then gh issue edit "$number" --body-file skill-review.md
+            else gh issue create --title "$title" --body-file skill-review.md; fi
+          elif [ -n "$number" ]; then
+            gh issue close "$number" --comment "Every skill is current with the SDK and its cited docs."
+          fi

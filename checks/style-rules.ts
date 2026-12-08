@@ -1,0 +1,157 @@
+import fs from "node:fs";
+import path from "node:path";
+
+export type StyleRule = (root: string, files: readonly string[]) => string[];
+
+export function filesUnder(directory: string, extensions: readonly string[]): string[] {
+  if (!fs.existsSync(directory)) return [];
+  return fs.readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+    const full = path.join(directory, entry.name);
+    if (entry.isDirectory()) return filesUnder(full, extensions);
+    return extensions.some((extension) => entry.name.endsWith(extension)) ? [full] : [];
+  });
+}
+
+const where = (root: string, file: string, lineIndex: number): string => `${path.relative(root, file)}:${lineIndex + 1}`;
+
+function offendingLines(
+  root: string,
+  files: readonly string[],
+  read: (file: string) => string,
+  offends: (line: string, index: number, lines: string[]) => boolean,
+): string[] {
+  return files.flatMap((file) =>
+    read(file)
+      .split("\n")
+      .flatMap((line, index, lines) => (offends(line, index, lines) ? [where(root, file, index)] : [])),
+  );
+}
+
+const source = (file: string): string => fs.readFileSync(file, "utf8");
+
+// Blanks comments, strings and templates (keeping every newline and column) so the rules read code and nothing else.
+export function codeOnly(text: string): string {
+  const pattern = /\/\/[^\n]*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\[\s\S]|[^`\\])*`/g;
+  return text.replace(pattern, (matched) => matched.replace(/[^\n]/g, " "));
+}
+
+const code = (file: string): string => codeOnly(source(file));
+
+function declaredNames(codeLine: string): string[] {
+  if (/\bfor\s*\(/.test(codeLine)) return [];
+  const names: string[] = [];
+  const declaration = /\b(?:const|let|var)\s+(?:([A-Za-z_$][\w$]*)|[[{]([^\]}=]*)[\]}])/g;
+  for (const match of codeLine.matchAll(declaration)) {
+    if (match[1]) names.push(match[1]);
+    for (const part of (match[2] ?? "").split(","))
+      names.push(
+        part
+          .split(":")
+          .pop()!
+          .trim()
+          .replace(/^\.\.\./, ""),
+      );
+  }
+  const parameterLists = [
+    ...codeLine.matchAll(/\(([^()]*)\)\s*(?::[^=()]+)?=>/g),
+    ...codeLine.matchAll(/\bfunction\s*[\w$]*\s*\(([^()]*)\)/g),
+  ].map((match) => match[1] ?? "");
+  for (const list of parameterLists) {
+    for (const part of list.split(","))
+      names.push(
+        part
+          .split(":")[0]!
+          .split("=")[0]!
+          .trim()
+          .replace(/^\.\.\./, ""),
+      );
+  }
+  for (const match of codeLine.matchAll(/(?<![\w$.)\]:]\s*)([A-Za-z_$])\s*=>/g)) names.push(match[1]!);
+  return names;
+}
+
+export const stackedComments: StyleRule = (root, files) =>
+  offendingLines(
+    root,
+    files,
+    source,
+    (line, index, lines) => line.trim().startsWith("//") && (lines[index + 1]?.trim().startsWith("//") ?? false),
+  );
+
+export const jsDocBlocks: StyleRule = (root, files) => offendingLines(root, files, source, (line) => /\/\*\*/.test(line));
+
+export const moduleScopeMutables: StyleRule = (root, files) =>
+  offendingLines(root, files, code, (line) => /^(?:export\s+)?(?:let|var)\s/.test(line));
+
+export const singleLetterNames: StyleRule = (root, files) =>
+  offendingLines(root, files, code, (line) => declaredNames(line).some((name) => /^[A-Za-z_$]$/.test(name)));
+
+// Panels and radial buttons are drawn by the kit's ui primitives alone, so every world shares one look and one set of fixes.
+export const constructsUi: StyleRule = (root, files) =>
+  offendingLines(root, files, code, (line) => /\bnew\s+BS\s*\.\s*(?:UI\w*|WorldOption)\b/.test(line));
+
+// The SDK keeps one transform watch per object, so every watch goes through the kit's watchTransform, which shares it.
+export const watchesTransformDirectly: StyleRule = (root, files) =>
+  offendingLines(root, files, code, (line) => /\.WatchTransform\s*\(/.test(line));
+
+// Identifiers split at their humps, so a joined name is caught by each of its words.
+const wordsOf = (line: string): string[] =>
+  line
+    .split(/[^A-Za-z]+/)
+    .flatMap((token) => token.split(/(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/))
+    .map((word) => word.toLowerCase());
+
+export function worldWords(root: string, files: readonly string[], genreWords: readonly string[]): string[] {
+  const named = (word: string): boolean =>
+    genreWords.some((genre) => word === genre || word === `${genre}s` || word === `${genre}es`);
+  return files.flatMap((file) =>
+    source(file)
+      .split("\n")
+      .flatMap((line, index) => {
+        const found = [...new Set(wordsOf(line).filter(named))];
+        return found.length > 0 ? [`${where(root, file, index)} ${found.join(", ")}`] : [];
+      }),
+  );
+}
+
+const SPECIFIER = /\b(?:import|export)\s[^;]*?\bfrom\s*["']([^"']+)["']|\bimport\s*\(?\s*["']([^"']+)["']/g;
+
+const packageOf = (specifier: string): string =>
+  specifier
+    .split("/")
+    .slice(0, specifier.startsWith("@") ? 2 : 1)
+    .join("/");
+
+// A relative import must stay inside `root`, and a bare one name a Node built-in or a package `root` depends on.
+export function importsOutside(root: string, files: readonly string[], packages: readonly string[]): string[] {
+  const inside = path.resolve(root) + path.sep;
+  return files.flatMap((file) =>
+    [...source(file).matchAll(SPECIFIER)].flatMap((match) => {
+      const specifier = (match[1] ?? match[2])!;
+      const allowed = specifier.startsWith(".")
+        ? path.resolve(path.dirname(file), specifier).startsWith(inside)
+        : specifier.startsWith("node:") || packages.includes(packageOf(specifier));
+      return allowed ? [] : [`${path.relative(root, file)} imports ${specifier}`];
+    }),
+  );
+}
+
+const LITERALS = /\/\/[^\n]*|\/\*[\s\S]*?\*\/|("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\[\s\S]|[^`\\])*`)/g;
+
+const wordCount = (literal: string): number =>
+  literal
+    .replace(/\$\{[^}]*\}/g, " ")
+    .split(/\s+/)
+    .filter((token) => /[A-Za-z]/.test(token)).length;
+
+// A literal of this many words or more reads as a sentence, and a sentence belongs in the text catalog, not beside the code.
+export function sentences(root: string, files: readonly string[], leastWords = 3): string[] {
+  return files.flatMap((file) => {
+    const text = source(file);
+    return [...text.matchAll(LITERALS)].flatMap((match) => {
+      const literal = match[1];
+      if (!literal || wordCount(literal.slice(1, -1)) < leastWords) return [];
+      return [`${where(root, file, text.slice(0, match.index).split("\n").length - 1)} ${literal}`];
+    });
+  });
+}

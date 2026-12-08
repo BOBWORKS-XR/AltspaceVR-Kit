@@ -1,0 +1,52 @@
+---
+name: make-doors-and-lifts
+description: "Use when adding doors players open or lifts that carry them."
+metadata:
+  sdk-checked: "4.0.37"
+  sdk-checked-on: "2026-12-08"
+---
+
+# Make doors and lifts
+
+## Doors
+
+Doors open for everyone through shared state and start closed. A sliding door moves along its local x (`slide`, signed), a
+hinged one turns about its local y (`swing`). A door that blocks a walkway when hinged slides along the wall instead. A door
+can name a realtime spill light (the bake sees it shut). Whether a door stands open also feeds the room views that decide
+what draws (see [cull-what-cannot-be-seen](../cull-what-cannot-be-seen/SKILL.md)).
+- A door that shuts by itself stores when it opened rather than open or shut: every player's copy closes it at the same
+  moment, and a player loading in later finds it shut without anyone having to reset the state.
+- Where opening a door should be deliberate (a horror world), the door answers only to the button on the control plate
+  beside it, one on each side, never to a click on the doorway: each button is its own UI-layer trigger with a BS Object
+  Id sized to the plate, and plays a short click from the plate for players nearby. Every door needs a plate on both
+  sides, so a doorway that fills its wall gets its plate on the wall beside it.
+- Trigger events carry `detail.tag` for the avatar part that touched (the player's tags (body, head, feet, left and right hand; test with `BS.IsPlayerTag(tag)`; Play mode has only `BSLocalCharacter`)); presence counting adds every local part together.
+
+## Lifts
+
+- A ride is shared as where it left from, where it goes and when it started, never as a position: every player computes
+  the car's height from the clock, so all copies agree and a late joiner finds it where it really is. A call while a ride
+  is running is ignored, and a deck that isn't built yet has its button dark and refuses.
+- The phases run gates closing, car moving, gates opening, each with its own sound (a clank as they shut, the motor loop
+  switched on only while moving, a chime where it arrives).
+- A rider is whoever stands in a trigger that is a child of the car, so it moves with it. While the car moves, the rider is carried with `TeleportTo` to the car's floor every frame: a
+  moving collider alone leaves the player behind on a vertical ride (each call fires `player-teleported` and moves their
+  return point). A BS Attached Object set to Avatar Attachment Type Ride Zone moves nobody, whatever the docs suggest; it
+  only makes other players draw the rider relative to the car, so add it as well (with a trigger over the floor tall
+  enough to hold a jumping player, a stable BS Object Id, and the car moving the same way for every player). If the car
+  is a synced object, turn `takeOwnershipOnCollision` and `takeOwnershipOnProximity` off, or stepping in claims it and it
+  falls.
+- With room views, the shaft below the top deck lies in no zone, so a rider standing in the car counts as nowhere or
+  still in the zone they left, and the room behind a lower deck's gates doesn't draw (the sky shows through). While the
+  car carries a rider, the views drawn are those of the landing zone the car is nearest, a zone the lift table names for
+  each deck.
+- The car and gate leaves are the only moving parts of the deck: they are not static, and they light from probes, since a
+  lightmap is baked for one position.
+
+## SDK docs
+
+The SDK's own pages are the source of truth for component fields, limits and APIs; read the page before relying on an API fact here.
+
+- [components/vr-interaction.md](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/components/vr-interaction.md)
+- [building-in-unity/tags.md](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/building-in-unity/tags.md)
+- [multiplayer/overview.md](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/multiplayer/overview.md)

@@ -1,0 +1,7 @@
+{
+  "name": "AltspaceVRKit.Editor.Bakery",
+  "rootNamespace": "AltspaceVRKit",
+  "references": ["BakeryEditorAssembly", "BakeryRuntimeAssembly"],
+  "includePlatforms": ["Editor"],
+  "autoReferenced": true
+}

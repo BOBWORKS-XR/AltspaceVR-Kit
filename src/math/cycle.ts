@@ -1,0 +1,15 @@
+// Where a wall-clock cycle stands, 0..1, so every page that shares the epoch and period shows the same moment of it.
+export function cyclePhase(milliseconds: number, epoch: number, period: number, offset = 0): number {
+  const phase = ((milliseconds - epoch) / period + offset) % 1;
+  return (phase + 1) % 1;
+}
+
+// A blend round a loop of stops, eased in and out at each one so the drift never shows a corner.
+export function cycleBlend(stops: readonly (readonly number[])[], phase: number): number[] {
+  const position = (((phase % 1) + 1) % 1) * stops.length;
+  const index = Math.floor(position) % stops.length;
+  const blend = (1 - Math.cos((position - Math.floor(position)) * Math.PI)) / 2;
+  const first = stops[index]!;
+  const second = stops[(index + 1) % stops.length]!;
+  return first.map((channel, component) => channel + (second[component]! - channel) * blend);
+}

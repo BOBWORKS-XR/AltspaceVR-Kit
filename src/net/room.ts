@@ -1,0 +1,391 @@
+import { errorCode } from "../sdk/errors.ts";
+import { readTagged, senderOf } from "../sdk/oneShots.ts";
+import type { Store } from "../sdk/store.ts";
+import { TEXT } from "../text.ts";
+import { roomWasEmpty, wireAliveStamp } from "./alive.ts";
+import { newerBuild, type RoomBuilds } from "./builds.ts";
+
+// everyone plays together; `host` is the one client that runs the game and serves everyone's requests
+export interface HostedRoom {
+  host: string | null;
+  claimEpisode?: { activityAt: number };
+  // a page left on a build that can't share the room's game presses nothing; the world's views read it too
+  watchOnly: boolean;
+  me(): string | undefined;
+  isHost(): boolean;
+  room(): Set<string>;
+  nameOf(uid: string): string;
+}
+
+export interface HostHeartbeat {
+  onHeartbeat(handler: (uid: string) => void): void;
+  // when the host was last heard from, in this page's ms; the host's snapshots are its heartbeat
+  heardAt(): number;
+  // whether this page has heard the current host's game (a snapshot, or a beat between rounds), so it could carry it on
+  caughtUp(): boolean;
+}
+
+export interface RoomWiring {
+  hostPath: string;
+  handoverTag?: string;
+  // the host's stamp of who it is and when, so a player arriving alone can tell a game left behind from a reconnect
+  alivePath: string;
+  builds: RoomBuilds;
+  // a crash skips the last player's reset on leaving, so the world's fresh game also runs for a joiner of an empty room
+  resetGame(): Promise<void>;
+  aliveEverySeconds?: number;
+  staleAfterSeconds?: number;
+  resumeWithinSeconds?: number;
+}
+
+export interface RoomHandover {
+  // passes the game to the next in line before this page stops running it, as a leaving host does
+  handOver(): Promise<void>;
+  // applying a map change can delay messages even when this page's timers keep running
+  deferSilence(): void;
+}
+
+// The host stays host while they're here and may host; otherwise every client names the same player, first in line.
+function chooseHost(current: string | null, room: ReadonlySet<string>, line: readonly string[]): string | null {
+  if (current !== null && room.has(current) && line.includes(current)) return current;
+  return line.find((uid) => room.has(uid)) ?? null;
+}
+
+function hostMissing(current: string | null, room: ReadonlySet<string>): boolean {
+  return current === null || !room.has(current);
+}
+
+const readHost = (value: unknown): string | null => (typeof value === "string" ? value : null);
+// the room's player list fills in over the first moments after loading, so a recorded host isn't replaced until then
+export const ROOM_SETTLE_MS = 5000;
+// a chosen player whose page never takes the role (an older copy of the world, a stalled page) is passed over after this
+const CLAIM_MS = 3000;
+// two pages that see the room differently would claim against each other at network speed, so each lost claim waits longer
+const LONGEST_CLAIM_BACKOFF_MS = 60_000;
+// a stalled page or a headset taken off keeps its player in the room while their game stops, so a silent host is taken over from
+const HOST_SILENT_MS = 5000;
+const SILENCE_CHECK_MS = 1000;
+// checks this far apart mean this page was the one stalled, not the host
+const STALLED_MS = 3 * SILENCE_CHECK_MS;
+
+// Silence allowed before this player claims the host role: next in line first, each a claim window later in case one stalls
+function claimAfter(host: string | null, me: string | undefined, line: readonly string[]): number | null {
+  if (host === null || !me || me === host) return null;
+  const place = line.filter((uid) => uid !== host).indexOf(me);
+  return place < 0 ? null : HOST_SILENT_MS + place * CLAIM_MS;
+}
+
+function noteDispute(game: HostedRoom): void {
+  game.claimEpisode ??= { activityAt: Date.now() };
+  game.claimEpisode.activityAt = Date.now();
+}
+
+// Writes this page's claims on the host key, at most one a claim window, and longer apart after each one overwritten.
+function claimsOn(
+  store: Store,
+  game: HostedRoom,
+  hostPath: string,
+): { claim(): void; follow(host: string | null): void; abandon(): void; pending(): boolean; challenged(): string | null } {
+  let claimedAt = Number.NEGATIVE_INFINITY;
+  let pending = false;
+  let lostClaims = 0;
+  let backOffUntil = 0;
+  let challenged: string | null = null;
+  let revision = 0;
+  return {
+    claim() {
+      const me = game.me();
+      const now = Date.now();
+      if (!me || game.watchOnly || now < backOffUntil || now - claimedAt < CLAIM_MS) return;
+      claimedAt = now;
+      pending = true;
+      if (game.host !== me) challenged = game.host !== null && game.room().has(game.host) ? game.host : null;
+      if (challenged) noteDispute(game);
+      const attempt = ++revision;
+      void store.write(hostPath, me, "Host", () => revision === attempt && !game.watchOnly);
+    },
+    abandon() {
+      pending = false;
+      challenged = null;
+      revision += 1;
+      claimedAt = Date.now();
+    },
+    pending: () => pending,
+    challenged: () => challenged,
+    follow(host) {
+      pending = false;
+      if (host !== game.me()) {
+        challenged = null;
+        revision += 1;
+      }
+      if (host === null || host === game.me()) return;
+      const now = Date.now();
+      // losing a role held past a claim window is a handover, not a claim overwritten
+      if (now - claimedAt >= CLAIM_MS) {
+        lostClaims = 0;
+        return;
+      }
+      lostClaims += 1;
+      backOffUntil = now + Math.min(LONGEST_CLAIM_BACKOFF_MS, CLAIM_MS * 2 ** (lostClaims - 1));
+    },
+  };
+}
+
+// how long the host has been silent while this page was running to hear it; a page that was itself stalled counts from waking
+function silenceOf(heardAt: number, awakeSince: number, now: number): number {
+  return now - Math.max(heardAt, awakeSince);
+}
+
+export async function wireRoom(
+  scene: BS.Scene,
+  store: Store,
+  game: HostedRoom,
+  link: HostHeartbeat,
+  {
+    hostPath,
+    handoverTag = `${hostPath}:handover`,
+    alivePath,
+    builds,
+    resetGame,
+    aliveEverySeconds,
+    staleAfterSeconds,
+    resumeWithinSeconds,
+  }: RoomWiring,
+): Promise<RoomHandover> {
+  const loadedAt = Date.now();
+  const settled = (): boolean => Date.now() - loadedAt >= ROOM_SETTLE_MS;
+  const { claim, follow, abandon, pending, challenged } = claimsOn(store, game, hostPath);
+  let awakeSince = loadedAt;
+  let checkedAt = loadedAt;
+  let resumingUntil = 0;
+  const deferSilence = (): void => {
+    awakeSince = Date.now();
+  };
+  const observePause = (now: number): void => {
+    if (now - checkedAt > STALLED_MS || store.writing()) awakeSince = now;
+  };
+  // a page that has run the game and lost it follows whoever holds it, like any returning host, so it can't flap
+  let hostedHere = false;
+  // only code that may host writes a fresh game, so a page that can't follow the room's build never resets newer state
+  const resetIfFollowing = (): Promise<void> => {
+    const me = game.me();
+    if (!game.watchOnly && me && builds.hostLine().includes(me)) return resetGame();
+    console.log(TEXT.room.resetLeftToNewer);
+    return Promise.resolve();
+  };
+  let claiming = false;
+  const claimIfStillMissing = (): void => {
+    if (claiming) return;
+    claiming = true;
+    setTimeout(() => {
+      claiming = false;
+      const me = game.me();
+      if (me && hostMissing(game.host, game.room()) && builds.hostLine().includes(me)) claim();
+    }, CLAIM_MS);
+  };
+  let handingOver = false;
+  const passHost = async (host: string | null): Promise<void> => {
+    if (!game.isHost() || handingOver) return;
+    handingOver = true;
+    try {
+      await scene.OneShot({ tag: handoverTag, host });
+      takeHost(host, true);
+      await store.write(hostPath, host, "Host", () => game.host === host);
+    } catch (error) {
+      console.warn(TEXT.room.handoverMissed(errorCode(error)));
+    } finally {
+      handingOver = false;
+    }
+  };
+  const handOver = (): Promise<void> => {
+    const me = game.me();
+    const others = new Set([...game.room()].filter((uid) => uid !== me));
+    return passHost(chooseHost(null, others, builds.hostLine()));
+  };
+  // only the chosen player writes, so the clients that agree on who it is don't all write at once
+  let waiting = false;
+  const elect = (): void => {
+    const settling = ROOM_SETTLE_MS - (Date.now() - loadedAt);
+    if (game.host !== null && settling > 0) {
+      if (!waiting) {
+        waiting = true;
+        setTimeout(() => {
+          waiting = false;
+          elect();
+        }, settling);
+      }
+      return;
+    }
+    const chosen = chooseHost(game.host, game.room(), builds.hostLine());
+    if (chosen === game.host) return;
+    // a room left with only pages that can't follow its build has nobody to run the game
+    if (chosen === null) {
+      if (game.isHost()) void passHost(null);
+      return;
+    }
+    const me = game.me();
+    if (chosen === me) claim();
+    // a host on a build the room can't follow passes the game on at once, as it must not write what newer code reads
+    else if (game.isHost() && me && !builds.hostLine().includes(me)) void handOver();
+    else if (!game.isHost()) claimIfStillMissing();
+  };
+  // a newer build takes the role from an older one it can follow, once it has heard the game it would carry on
+  let handoverAskedAt = Number.NEGATIVE_INFINITY;
+  const takeOverForNewerBuild = (): void => {
+    const me = game.me();
+    const host = game.host;
+    if (!me || hostedHere || !settled() || host === null || host === me) return;
+    const line = builds.hostLine();
+    if (line[0] !== me || !line.includes(host) || !link.caughtUp()) return;
+    const mine = builds.buildOf(me);
+    const theirs = builds.buildOf(host);
+    if (!mine || !theirs || !newerBuild(mine, theirs) || Date.now() - handoverAskedAt < CLAIM_MS) return;
+    handoverAskedAt = Date.now();
+    void scene
+      .OneShot({ tag: handoverTag, request: true, host })
+      .catch((error: unknown) => console.warn(TEXT.room.handoverMissed(errorCode(error))));
+  };
+  const lostRole = (host: string, handedOver: boolean): void => {
+    const hostBuild = builds.buildOf(host);
+    const newer = hostBuild !== undefined && newerBuild(hostBuild, builds.mine);
+    if (newer) console.log(TEXT.room.newerBuildHosts(game.nameOf(host), host));
+    else if (!handedOver) console.warn(TEXT.room.claimLost(game.nameOf(host), host));
+  };
+  const refused = new Set<string | null>();
+  const takeHost = (host: string | null, handedOver = false, resuming = false): void => {
+    if (handedOver) {
+      abandon();
+      delete game.claimEpisode;
+    }
+    if (host === game.host) return;
+    const me = game.me();
+    if (host === me && game.host !== null && !handedOver && !pending()) return;
+    const now = Date.now();
+    observePause(now);
+    const silent = silenceOf(link.heardAt(), awakeSince, now) >= HOST_SILENT_MS;
+    const woke = now < resumingUntil || now - checkedAt > HOST_SILENT_MS;
+    // a host hears no echoes of its own one-shots, so its silence needs a resync or a measured page stall
+    const missing = hostMissing(game.host, game.room());
+    // with the host gone or silent every honest page expects the same successor, so a console claim can't jump the line
+    const successor = chooseHost(null, new Set([...game.room()].filter((uid) => uid !== game.host)), builds.hostLine());
+    const expected = host === null || host === successor || !settled();
+    const refusedClaim = host !== null && host === challenged() && game.room().has(host);
+    const mayFollow =
+      handedOver || refusedClaim || (game.isHost() ? missing || woke || (resuming && silent) : (missing || silent) && expected);
+    if (!mayFollow) {
+      if (game.isHost() && me) {
+        if (!refused.has(host)) console.warn(TEXT.room.claimRefused(host === null ? TEXT.room.noHost : game.nameOf(host), host));
+        refused.add(host);
+        noteDispute(game);
+        void store.write(hostPath, me, "Host", () => game.isHost() && !game.watchOnly);
+      }
+      return;
+    }
+    follow(host);
+    if (host !== me) delete game.claimEpisode;
+    if (host === me && me) hostedHere = true;
+    if (game.isHost() && host !== null) lostRole(host, handedOver);
+    if (host !== null) console.log(TEXT.room.hostRuns(host === me ? TEXT.room.thisPlayer : game.nameOf(host), host));
+    game.host = host;
+    if (refusedClaim) awakeSince = now;
+    resumingUntil = 0;
+  };
+  link.onHeartbeat((uid) => {
+    if (game.claimEpisode && refused.has(uid)) noteDispute(game);
+    if (uid !== challenged() || !game.room().has(uid)) return;
+    const restoring = game.isHost() || pending();
+    if (game.host === uid) {
+      follow(uid);
+      delete game.claimEpisode;
+      deferSilence();
+    } else takeHost(uid);
+    if (restoring) void store.write(hostPath, uid, "Host", () => game.host === uid);
+  });
+  scene.On("one-shot", (event) => {
+    const message = readTagged(event.detail.data, handoverTag);
+    const sender = senderOf(scene, event.detail.fromId);
+    if (!message || !sender) return;
+    if (message.request === true) {
+      if (!game.isHost() || message.host !== game.host || builds.hostLine()[0] !== sender.uid) return;
+      const candidate = builds.buildOf(sender.uid);
+      if (candidate && newerBuild(candidate, builds.mine)) void passHost(sender.uid);
+      return;
+    }
+    if (sender.uid !== game.host && sender.uid !== challenged()) return;
+    if (message.host !== null && typeof message.host !== "string") return;
+    takeHost(message.host, true);
+  });
+  takeHost(readHost(await store.read(hostPath, "Host")));
+  scene.On("space-state", (event) => {
+    if (!event.detail.full || game.host === null) return;
+    // a reconnect flushes old claims after the room may already have elected someone else
+    abandon();
+    const now = Date.now();
+    if (game.isHost() && silenceOf(link.heardAt(), awakeSince, now) >= HOST_SILENT_MS) resumingUntil = now + CLAIM_MS;
+  });
+  store.watch(hostPath, (value, live) => {
+    takeHost(readHost(value), false, !live);
+    elect();
+  });
+  scene.On("user-joined", elect);
+  scene.On("user-left", () => {
+    if (challenged() !== null && !game.room().has(challenged()!)) abandon();
+    for (const host of refused) if (host !== null && !game.room().has(host)) refused.delete(host);
+    if (refused.size === 0) delete game.claimEpisode;
+    elect();
+  });
+  scene.On("user-leaving", (event) => {
+    const { isLastUser, waitUntil } = event.detail;
+    if (isLastUser) {
+      waitUntil(resetIfFollowing());
+      return;
+    }
+    if (game.isHost()) waitUntil(handOver());
+  });
+  builds.onChange(elect);
+  const foundAlive = await wireAliveStamp(store, game, alivePath, aliveEverySeconds);
+  // a host that wakes from a stall long enough to be taken over from looks up who runs the game before running it again
+  let silenceClaimedAt = 0;
+  setInterval(() => {
+    const now = Date.now();
+    observePause(now);
+    if (now - checkedAt > STALLED_MS) {
+      if (game.isHost() && now - checkedAt > HOST_SILENT_MS) {
+        resumingUntil = now + CLAIM_MS;
+        void store.read(hostPath, "Host").then((value) => takeHost(readHost(value), false, true));
+      }
+      awakeSince = now;
+    }
+    checkedAt = now;
+    if (game.claimEpisode && challenged() === null && now - game.claimEpisode.activityAt >= CLAIM_MS) delete game.claimEpisode;
+    // a player who left takes their announced build with them, so the entries never outgrow the room
+    if (game.isHost() && settled()) void builds.prune();
+    takeOverForNewerBuild();
+    const me = game.me();
+    const wait = claimAfter(game.host, me, builds.hostLine());
+    const silent = silenceOf(link.heardAt(), awakeSince, now);
+    if (!me || wait === null || silent < wait || now - silenceClaimedAt < CLAIM_MS) return;
+    silenceClaimedAt = now;
+    const silentHost = game.host;
+    void store.read(hostPath, "Host").then((value) => {
+      observePause(Date.now());
+      if (game.host !== silentHost || silenceOf(link.heardAt(), awakeSince, Date.now()) < wait) return;
+      // a missed handover one-shot leaves the new host's key waiting for the old host's silence
+      takeHost(readHost(value));
+      if (game.host !== silentHost) return;
+      console.warn(TEXT.room.hostSilent(game.nameOf(silentHost!), Math.round(silent / 1000)));
+      claim();
+    });
+  }, SILENCE_CHECK_MS);
+  await builds.announce();
+  elect();
+  setTimeout(() => {
+    const me = game.me();
+    const othersPresent = [...game.room()].some((uid) => uid !== me);
+    const found = foundAlive();
+    if (!roomWasEmpty(found, me, othersPresent, Date.now(), staleAfterSeconds, resumeWithinSeconds)) return;
+    console.log(found ? TEXT.room.leftBehind(game.nameOf(found.uid), found.uid) : TEXT.room.neverRun);
+    void resetIfFollowing();
+  }, ROOM_SETTLE_MS);
+  return { handOver, deferSilence };
+}

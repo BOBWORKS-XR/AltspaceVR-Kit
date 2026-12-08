@@ -1,0 +1,42 @@
+import assert from "node:assert/strict";
+import { it } from "node:test";
+import { ownsWorld } from "../src/sdk/roles.ts";
+
+function sceneAnswering(answers: Array<"owner" | "visitor" | Error>): { scene: BS.Scene; asked: () => number } {
+  let asked = 0;
+  const scene = {
+    async GetRoleToken() {
+      const answer = answers[Math.min(asked, answers.length - 1)];
+      asked++;
+      if (answer instanceof Error) throw answer;
+      return { role: answer };
+    },
+  } as unknown as BS.Scene;
+  return { scene, asked: () => asked };
+}
+
+const noWait = async (): Promise<void> => {};
+const loading = new Error("the space is loading; ask again once it has loaded");
+
+it("asks again while the space is still loading, then takes the owner's role", async () => {
+  const { scene, asked } = sceneAnswering([loading, loading, "owner"]);
+  assert.equal(await ownsWorld(scene, noWait), true);
+  assert.equal(asked(), 3);
+});
+
+it("takes a visitor's role at the first answer", async () => {
+  const { scene, asked } = sceneAnswering(["visitor"]);
+  assert.equal(await ownsWorld(scene, noWait), false);
+  assert.equal(asked(), 1);
+});
+
+it("stops asking after a minute of refusals and counts the player as not the owner", async () => {
+  const { scene, asked } = sceneAnswering([new Error("guests can't get one")]);
+  const waited: number[] = [];
+  assert.equal(await ownsWorld(scene, async (ms) => void waited.push(ms)), false);
+  assert.equal(asked(), 30);
+  assert.equal(
+    waited.reduce((sum, ms) => sum + ms, 0),
+    58_000,
+  );
+});

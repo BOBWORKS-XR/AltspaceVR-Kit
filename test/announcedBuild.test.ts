@@ -1,0 +1,85 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import {
+  type AnnouncedBuild,
+  type BuildStamp,
+  buildBanner,
+  type HostedRoom,
+  hostLine,
+  type RoomBuilds,
+  type UpdateNotice,
+  watchForUpdates,
+} from "../src/net/index.ts";
+
+const MINE: BuildStamp = { id: "mine", builtAt: 1, compatibility: 2, version: "0.1.0" };
+const FORGED: BuildStamp = { id: "forged", builtAt: 2, compatibility: 999, version: "9.9.9" };
+const UPLOADED: BuildStamp = { id: "uploaded", builtAt: 3, compatibility: 3, version: "0.2.0" };
+
+// the live script serves whichever build was uploaded last
+function serveLive(stamp: BuildStamp): void {
+  globalThis.fetch = (async () => new Response(`${buildBanner(stamp)}\nrest of the script`)) as typeof fetch;
+}
+
+const settle = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+
+function watchingPage(): { game: HostedRoom; notices: UpdateNotice[]; announce(stamp: BuildStamp): void } {
+  const game = { host: "host", watchOnly: false, me: () => "me", isHost: () => false, room: () => new Set(["me", "host"]) };
+  let newest: BuildStamp | null = null;
+  const listeners: (() => void)[] = [];
+  const builds = {
+    mine: MINE,
+    announceWatchOnly: async () => {},
+    storedCompatibility: () => null,
+    newestInRoom: () => newest,
+    onChange: (listener: () => void) => listeners.push(listener),
+    confirmLive: () => {},
+  } as unknown as RoomBuilds;
+  const notices: UpdateNotice[] = [];
+  watchForUpdates(game as unknown as HostedRoom, builds, {
+    scriptUrl: "https://example.test/script.js",
+    onUpdate: (notice) => notices.push(notice),
+  });
+  return {
+    game: game as unknown as HostedRoom,
+    notices,
+    announce(stamp) {
+      newest = stamp;
+      for (const listener of listeners) listener();
+    },
+  };
+}
+
+describe("a build announced in the room", () => {
+  it("leaves the page playing when the live script doesn't confirm it", async (context) => {
+    context.mock.timers.enable({ apis: ["setInterval"] });
+    serveLive(MINE);
+    const page = watchingPage();
+    page.announce(FORGED);
+    await settle();
+    assert.equal(page.game.watchOnly, false);
+    assert.deepEqual(page.notices, []);
+  });
+
+  it("sets the page watch-only once the live script carries it", async (context) => {
+    context.mock.timers.enable({ apis: ["setInterval"] });
+    serveLive(MINE);
+    const page = watchingPage();
+    await settle();
+    serveLive(UPLOADED);
+    page.announce(UPLOADED);
+    await settle();
+    assert.equal(page.game.watchOnly, true);
+    assert.equal(page.notices[0]?.kind, "incompatible");
+  });
+});
+
+describe("the line of hosts", () => {
+  it("passes over an announcement above every compatibility this page can vouch for", () => {
+    const announced = (stamp: BuildStamp): AnnouncedBuild => ({ ...stamp, watchOnly: false });
+    const builds = new Map([
+      ["honest", announced(MINE)],
+      ["forger", announced(FORGED)],
+    ]);
+    assert.deepEqual(hostLine(builds, new Set(["honest", "forger"]), null, MINE.compatibility), ["honest"]);
+  });
+});

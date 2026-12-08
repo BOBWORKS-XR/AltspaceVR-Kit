@@ -1,0 +1,127 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import {
+  type AnnouncedBuild,
+  type BuildStamp,
+  buildBanner,
+  hostLine,
+  newerBuild,
+  readAliveStamp,
+  readBuildBanner,
+  readBuildStamp,
+  roomBuilds,
+  roomWasEmpty,
+  updateFor,
+} from "../src/net/index.ts";
+
+const OLD: BuildStamp = { id: "a1b2c3d", builtAt: 1000, compatibility: 1, version: "1.0.0" };
+const LATER: BuildStamp = { ...OLD, id: "e4f5a6b", builtAt: 2000, version: "1.1.0" };
+const BREAKING: BuildStamp = { ...OLD, id: "c7d8e9f", builtAt: 500, compatibility: 2, version: "2.0.0" };
+
+const announced = (stamp: BuildStamp, watchOnly = false): AnnouncedBuild => ({ ...stamp, watchOnly });
+
+describe("which build is newer", () => {
+  it("is decided by compatibility first, then build time, then id", () => {
+    assert.equal(newerBuild(BREAKING, LATER), true);
+    assert.equal(newerBuild(LATER, OLD), true);
+    assert.equal(newerBuild(OLD, LATER), false);
+    assert.equal(newerBuild({ ...OLD, id: "b" }, { ...OLD, id: "a" }), true);
+    assert.equal(newerBuild(OLD, OLD), false);
+  });
+
+  it("names an update compatible only where the compatibility number is the same", () => {
+    assert.deepEqual(updateFor(OLD, LATER), { kind: "compatible", buildId: LATER.id, version: "1.1.0" });
+    assert.deepEqual(updateFor(OLD, BREAKING), { kind: "incompatible", buildId: BREAKING.id, version: "2.0.0" });
+    assert.equal(updateFor(OLD, { ...OLD }), null);
+    assert.deepEqual(updateFor(LATER, OLD)?.kind, "compatible");
+  });
+});
+
+describe("a build's banner", () => {
+  it("reads back the stamp its bundle's first line carries", () => {
+    assert.deepEqual(readBuildBanner(`${buildBanner(LATER)}\n(function () {})();`), LATER);
+  });
+
+  it("is nothing on a script without one, or with a broken one", () => {
+    assert.equal(readBuildBanner("(function () {})();"), null);
+    assert.equal(readBuildBanner("// build {not json"), null);
+  });
+
+  it("takes only a stamp whose fields all check, the version optional", () => {
+    assert.deepEqual(readBuildStamp({ id: "x", builtAt: 1, compatibility: 0 }), {
+      id: "x",
+      builtAt: 1,
+      compatibility: 0,
+      version: "",
+    });
+    for (const spoiled of [
+      { id: "" },
+      { id: "x".repeat(65) },
+      { builtAt: Number.NaN },
+      { compatibility: -1 },
+      { compatibility: 1.5 },
+    ]) {
+      assert.equal(readBuildStamp({ ...OLD, ...spoiled }), null);
+    }
+  });
+});
+
+describe("the line of hosts", () => {
+  const room = new Set(["uid-a", "uid-b", "uid-c"]);
+
+  it("puts the newest build first and leaves out older compatibilities and watchers", () => {
+    const builds = new Map([
+      ["uid-a", announced(OLD)],
+      ["uid-b", announced(LATER)],
+      ["uid-c", announced(LATER, true)],
+    ]);
+    assert.deepEqual(hostLine(builds, room), ["uid-b", "uid-a"]);
+    builds.set("uid-c", announced(BREAKING));
+    assert.deepEqual(hostLine(builds, room), ["uid-c"]);
+  });
+
+  it("leaves out everyone below the stored game's compatibility", () => {
+    assert.deepEqual(hostLine(new Map([["uid-a", announced(OLD)]]), room, 2), []);
+  });
+
+  it("still elects someone in a room whose pages announce no builds", () => {
+    assert.deepEqual(hostLine(new Map(), room), ["uid-a", "uid-b", "uid-c"]);
+  });
+
+  it("reads only the entries that check as announcements", () => {
+    const read = roomBuilds({ "uid-a": { ...OLD, watchOnly: true }, "uid-b": { id: 3 }, "uid-c": "nonsense" });
+    assert.deepEqual([...read.keys()], ["uid-a"]);
+    assert.equal(read.get("uid-a")?.watchOnly, true);
+  });
+});
+
+describe("an empty room", () => {
+  const NOW = 1_000_000;
+
+  it("starts fresh for someone else arriving alone once the host's stamp is over 5 s old", () => {
+    assert.equal(roomWasEmpty({ uid: "uid-a", at: NOW - 6000 }, "uid-b", false, NOW), true);
+    assert.equal(roomWasEmpty({ uid: "uid-a", at: NOW - 4000 }, "uid-b", false, NOW), false);
+  });
+
+  it("lets a solo player whose own connection dropped carry on for two minutes", () => {
+    assert.equal(roomWasEmpty({ uid: "uid-a", at: NOW - 6000 }, "uid-a", false, NOW), false);
+    assert.equal(roomWasEmpty({ uid: "uid-a", at: NOW - 121_000 }, "uid-a", false, NOW), true);
+  });
+
+  it("carries an unstamped room on while others are present, and starts fresh where nobody ever stamped it", () => {
+    assert.equal(roomWasEmpty(null, "uid-b", true, NOW), false);
+    assert.equal(roomWasEmpty(null, "uid-b", false, NOW), true);
+  });
+
+  it("starts fresh among players who aren't running the game, and never while its host still stamps it", () => {
+    assert.equal(roomWasEmpty({ uid: "uid-a", at: NOW - 600_000 }, "uid-b", true, NOW), true);
+    assert.equal(roomWasEmpty({ uid: "uid-a", at: NOW - 2000 }, "uid-b", true, NOW), false);
+  });
+
+  it("reads a stamp only with a uid and a finite time", () => {
+    assert.deepEqual(readAliveStamp({ uid: "uid-a", at: 5 }), { uid: "uid-a", at: 5 });
+    for (const spoiled of [null, "x", { uid: 1, at: 5 }, { uid: "uid-a", at: Number.POSITIVE_INFINITY }]) {
+      assert.equal(readAliveStamp(spoiled), null);
+    }
+  });
+});

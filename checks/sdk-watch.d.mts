@@ -1,0 +1,43 @@
+import type { Readable } from "node:stream";
+
+export interface Workaround {
+  id: string;
+  gap: string;
+  workaround: string;
+  where: string;
+  terms: string[];
+}
+
+export interface DocsDiff {
+  added: string[];
+  removed: string[];
+  changed: string[];
+  newLines: { page: string; line: string }[];
+}
+
+export type PackageFiles = Map<string, string>;
+export type Usage = Map<string, string[]>;
+
+export function pinnedVersion(manifest: unknown): string;
+export function registryOf(manifest: unknown): string;
+export function isNewer(candidate: string, pinned: string): boolean;
+export function readPackage(stream: Readable): Promise<PackageFiles>;
+export function usageOf(kitRoot: string, scanDirs: readonly string[]): Usage;
+export function contract(
+  usage: Usage,
+  pinned: PackageFiles,
+  newer: PackageFiles,
+): { broken: { name: string; where: string[] }[]; unchecked: string[] };
+export function docsDiff(pinned: PackageFiles, newer: PackageFiles): DocsDiff;
+export function workaroundsTouched(
+  workarounds: readonly Workaround[],
+  diff: DocsDiff,
+): (Workaround & { hits: { page: string; line: string }[]; pages: string[] })[];
+export function report(parts: {
+  pinned: string;
+  latest: string;
+  broken: { name: string; where: string[] }[];
+  unchecked: string[];
+  diff: DocsDiff;
+  touched: ReturnType<typeof workaroundsTouched>;
+}): string;

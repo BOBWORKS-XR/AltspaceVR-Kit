@@ -1,0 +1,271 @@
+// node checks/sdk-watch.mjs --manifest <world>/Packages/manifest.json --kit <kit root> --scan <dir>... --out <report.md>
+import fs from "node:fs";
+import path from "node:path";
+import { Readable } from "node:stream";
+import { fileURLToPath } from "node:url";
+import zlib from "node:zlib";
+
+const PACKAGE = "com.sidequest.creator-sdk";
+const BREAKING_EXIT = 2;
+// the SDK's page script and runtime C#, its docs and its changelog: what the report reads of a package, inside its `package/`
+const KEPT = [/^Runtime\/Resources\/injection\.js$/, /^Runtime\/.*\.cs$/, /^Docs\/.*\.md$/, /^CHANGELOG\.md$/];
+const SCANNED = new Set([".ts", ".mjs", ".js", ".cs"]);
+
+export function pinnedVersion(manifest) {
+  const version = manifest.dependencies?.[PACKAGE];
+  if (typeof version !== "string" || !/^\d+\.\d+\.\d+/.test(version))
+    throw new Error(
+      `SDK watch: Packages/manifest.json pins ${PACKAGE} as "${version}", not a version number; pin it by version.`,
+    );
+  return version;
+}
+
+export function registryOf(manifest) {
+  const registry = (manifest.scopedRegistries ?? []).find((entry) => entry.scopes?.some((scope) => PACKAGE.startsWith(scope)));
+  if (!registry?.url)
+    throw new Error(`SDK watch: Packages/manifest.json names no scoped registry for ${PACKAGE}; add the SDK's registry.`);
+  return registry.url.replace(/\/$/, "");
+}
+
+export function isNewer(candidate, pinned) {
+  const parts = (version) => version.split(/[.+-]/).slice(0, 3).map(Number);
+  const [next, now] = [parts(candidate), parts(pinned)];
+  for (let index = 0; index < 3; index++) if (next[index] !== now[index]) return next[index] > now[index];
+  return false;
+}
+
+// One tar stream's files whose path (under `package/`) one of KEPT matches, as text.
+export async function readPackage(stream) {
+  const files = new Map();
+  let buffer = Buffer.alloc(0);
+  let entry = null;
+  let longName = null;
+  const take = (count) => {
+    const taken = buffer.subarray(0, count);
+    buffer = buffer.subarray(count);
+    return taken;
+  };
+  for await (const chunk of stream) {
+    buffer = Buffer.concat([buffer, chunk]);
+    for (;;) {
+      if (entry) {
+        const blocks = Math.ceil(entry.size / 512) * 512;
+        if (buffer.length < blocks) break;
+        const body = take(blocks).subarray(0, entry.size);
+        if (entry.type === "x") longName = /(?:^|\n)\d+ path=([^\n]+)/.exec(body.toString("utf8"))?.[1] ?? longName;
+        else if (entry.type === "L") longName = body.toString("utf8").replace(/\0.*$/s, "");
+        else if (entry.keep) files.set(entry.name, body.toString("utf8"));
+        entry = null;
+        continue;
+      }
+      if (buffer.length < 512) break;
+      const header = take(512);
+      if (header.every((byte) => byte === 0)) continue;
+      const field = (start, length) =>
+        header
+          .subarray(start, start + length)
+          .toString("utf8")
+          .replace(/\0.*$/s, "");
+      const prefix = field(345, 155);
+      const name = (longName ?? (prefix ? `${prefix}/${field(0, 100)}` : field(0, 100))).replace(/^package\//, "");
+      const type = field(156, 1) || "0";
+      if (type !== "x" && type !== "L") longName = null;
+      entry = {
+        name,
+        type,
+        size: Number.parseInt(field(124, 12).trim() || "0", 8),
+        keep: type === "0" && KEPT.some((rule) => rule.test(name)),
+      };
+    }
+  }
+  return files;
+}
+
+async function downloadPackage(url) {
+  const response = await fetch(url);
+  if (!response.ok || !response.body)
+    throw new Error(
+      `SDK watch: could not download ${url} (HTTP ${response.status}); the registry may be down, so try the run again later.`,
+    );
+  return readPackage(Readable.fromWeb(response.body).pipe(zlib.createGunzip()));
+}
+
+function filesUnder(root, keep) {
+  if (!fs.existsSync(root)) return [];
+  return fs
+    .readdirSync(root, { withFileTypes: true, recursive: true })
+    .filter((item) => item.isFile() && keep(item.name))
+    .map((item) => path.join(item.parentPath, item.name));
+}
+
+// Every SDK name the kit and the world use (declared page API, `BS.` names, events, serialized fields), with where.
+export function usageOf(kitRoot, scanDirs) {
+  const usage = new Map();
+  const note = (name, file) => {
+    const where = usage.get(name) ?? [];
+    if (where.length < 3 && !where.includes(file)) where.push(file);
+    usage.set(name, where);
+  };
+  // a clone has the kit's sources, an installed kit only what it ships
+  const shipped = !fs.existsSync(path.join(kitRoot, "src"));
+  const code = path.join(kitRoot, shipped ? "dist" : "src");
+  const declared = fs.readFileSync(path.join(code, shipped ? "src/sdk/bs.d.ts" : "sdk/bs.ts"), "utf8");
+  for (const [, name] of declared.matchAll(/^\s+(?:class|const) (\w+)/gm)) note(name, "kit src/sdk/bs.ts");
+  for (const [, name] of declared.matchAll(/^\s+(?:static )?([A-Z]\w*)\(/gm)) note(name, "kit src/sdk/bs.ts");
+  for (const [, name] of declared.matchAll(/On\(event: ("[\w-]+"(?: \| "[\w-]+")*)/g))
+    for (const [, event] of name.matchAll(/"([\w-]+)"/g)) note(event, "kit src/sdk/bs.ts");
+  const sources = [code, ...scanDirs].flatMap((root) => filesUnder(root, (name) => SCANNED.has(path.extname(name))));
+  for (const file of sources) {
+    const text = fs.readFileSync(file, "utf8");
+    const label = path.relative(process.cwd(), file).replaceAll("\\", "/");
+    for (const [, dotted] of text.matchAll(/\bBS\.([A-Za-z_][\w.]*)/g))
+      for (const name of dotted.split(".")) if (/^[A-Z]/.test(name) && name !== "BS") note(name, label);
+    for (const [, event] of text.matchAll(/\.On\("([\w-]+)"/g)) note(event, label);
+    // a serialized field of an SDK component; Unity's own fields start m_ and are not the SDK's
+    if (file.endsWith(".cs") && /\bBS\./.test(text))
+      for (const [, field] of text.matchAll(/FindProperty\("(\w+)"\)/g)) if (!field.startsWith("m_")) note(field, label);
+  }
+  return usage;
+}
+
+const containsName = (text, name) => new RegExp(`(?<![\\w-])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-])`).test(text);
+
+const contractText = (files) =>
+  [...files]
+    .filter(([name]) => !name.startsWith("Docs/"))
+    .map(([, text]) => text)
+    .join("\n");
+
+// A name the pinned SDK has and the newer one lacks breaks the contract; one neither has can't be checked from the package.
+export function contract(usage, pinned, newer) {
+  const [before, after] = [contractText(pinned), contractText(newer)];
+  const broken = [];
+  const unchecked = [];
+  for (const [name, where] of usage) {
+    const had = containsName(before, name);
+    if (had && !containsName(after, name)) broken.push({ name, where });
+    else if (!had) unchecked.push(name);
+  }
+  return { broken, unchecked: unchecked.sort() };
+}
+
+// the docs' pages added, removed and changed, and every line the newer docs and changelog carry that the pinned ones don't
+export function docsDiff(pinned, newer) {
+  const pages = (files) => new Map([...files].filter(([name]) => name.startsWith("Docs/") || name === "CHANGELOG.md"));
+  const [before, after] = [pages(pinned), pages(newer)];
+  const added = [...after.keys()].filter((name) => !before.has(name)).sort();
+  const removed = [...before.keys()].filter((name) => !after.has(name)).sort();
+  const changed = [...after.keys()].filter((name) => before.has(name) && before.get(name) !== after.get(name)).sort();
+  const newLines = [];
+  for (const name of [...added, ...changed]) {
+    const old = new Set((before.get(name) ?? "").split(/\r?\n/));
+    for (const line of after.get(name).split(/\r?\n/))
+      if (line.trim() && !old.has(line)) newLines.push({ page: name, line: line.trim() });
+  }
+  return { added, removed, changed, newLines };
+}
+
+// a workaround whose search terms appear in what the newer SDK adds may be solved natively by it
+export function workaroundsTouched(workarounds, diff) {
+  return workarounds
+    .map((workaround) => {
+      const hits = diff.newLines.filter(({ line }) =>
+        workaround.terms.some((term) => line.toLowerCase().includes(term.toLowerCase())),
+      );
+      return { ...workaround, hits: hits.slice(0, 5), pages: [...new Set(hits.map(({ page }) => page))] };
+    })
+    .filter((workaround) => workaround.hits.length > 0);
+}
+
+export function report({ pinned, latest, broken, unchecked, diff, touched }) {
+  const lines = [`# ${PACKAGE} ${latest} is out (this world pins ${pinned})`, ""];
+  lines.push("## API contract", "");
+  if (broken.length === 0) lines.push("Every SDK name the kit and the world use that the pinned SDK has, the newer one has too.");
+  else {
+    lines.push(`**${broken.length} name(s) the kit or the world use are gone from ${latest}:**`, "");
+    for (const { name, where } of broken) lines.push(`- \`${name}\`, used in ${where.join(", ")}`);
+  }
+  lines.push(
+    "",
+    `Not checkable from the package (no trace in either version's script or runtime C#): ${unchecked.map((name) => `\`${name}\``).join(", ") || "none"}.`,
+  );
+  lines.push("", "## Docs", "");
+  for (const [label, pages] of [
+    ["Added", diff.added],
+    ["Changed", diff.changed],
+    ["Removed", diff.removed],
+  ])
+    lines.push(`- ${label}: ${pages.map((page) => `\`${page}\``).join(", ") || "none"}`);
+  lines.push("", "## Workarounds the update may solve natively", "");
+  if (touched.length === 0) lines.push("None of `sdk-workarounds.json`'s search terms appear in the new or changed docs.");
+  for (const workaround of touched) {
+    lines.push(
+      `### ${workaround.id}: may be solved natively now`,
+      "",
+      `Gap: ${workaround.gap}`,
+      "",
+      `Ours: ${workaround.workaround}`,
+      "",
+    );
+    lines.push(`Seen in ${workaround.pages.map((page) => `\`${page}\``).join(", ")}:`, "");
+    for (const { line } of workaround.hits) lines.push(`> ${line}`);
+    lines.push("");
+  }
+  lines.push(
+    "",
+    "Update by hand: read this report, bump the pin, run the world's Play-mode pass, then upload to the test world.",
+  );
+  return `${lines.join("\n")}\n`;
+}
+
+function argumentsOf(argv) {
+  const named = { scan: [] };
+  for (let index = 0; index < argv.length; index += 2) {
+    const key = argv[index].replace(/^--/, "");
+    if (key === "scan") named.scan.push(argv[index + 1]);
+    else named[key] = argv[index + 1];
+  }
+  return named;
+}
+
+async function main() {
+  const options = argumentsOf(process.argv.slice(2));
+  const manifest = JSON.parse(fs.readFileSync(options.manifest, "utf8"));
+  const pinned = options.pinned ?? pinnedVersion(manifest);
+  const registry = registryOf(manifest);
+  const response = await fetch(`${registry}/${PACKAGE}`);
+  if (!response.ok)
+    throw new Error(`SDK watch: the registry ${registry} answered HTTP ${response.status} for ${PACKAGE}; try again later.`);
+  const packument = await response.json();
+  const latest = packument["dist-tags"].latest;
+  const status = isNewer(latest, pinned) ? "newer" : "current";
+  if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `status=${status}\nlatest=${latest}\n`);
+  if (status === "current") {
+    console.log(`SDK watch: ${PACKAGE} ${pinned} is the newest on ${registry}.`);
+    return 0;
+  }
+  const [before, after] = await Promise.all(
+    [pinned, latest].map((version) => downloadPackage(packument.versions[version].dist.tarball)),
+  );
+  const kitRoot = options.kit;
+  const usage = usageOf(kitRoot, options.scan);
+  const { broken, unchecked } = contract(usage, before, after);
+  const diff = docsDiff(before, after);
+  const workarounds = JSON.parse(fs.readFileSync(path.join(kitRoot, "checks", "sdk-workarounds.json"), "utf8"));
+  const touched = workaroundsTouched(workarounds, diff);
+  fs.writeFileSync(options.out, report({ pinned, latest, broken, unchecked, diff, touched }));
+  console.log(
+    `SDK watch: ${PACKAGE} ${latest} is out (pinned ${pinned}); ${broken.length} broken name(s), ${touched.length} workaround(s) to look at. Report: ${options.out}`,
+  );
+  return broken.length > 0 ? BREAKING_EXIT : 0;
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().then(
+    (code) => process.exit(code),
+    (error) => {
+      console.error(error.message);
+      process.exit(1);
+    },
+  );
+}

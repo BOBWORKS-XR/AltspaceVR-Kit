@@ -1,0 +1,28 @@
+# Dependencies and build output
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+# Local and private (the maintainer's own notes included)
+.private-terms
+MAINTAINING.md
+CLAUDE.local.md
+.env
+.env.*
+*.log
+
+# AI agent tooling and local agent settings
+.claude/
+.codex/
+.gemini/
+.cursor/
+GEMINI.md
+
+# Editors and operating system
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini

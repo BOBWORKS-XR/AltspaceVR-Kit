@@ -1,0 +1,158 @@
+# Architecture
+
+Where each part of the page package lives, how a world starts on the kit and moves its pin, and what the app lets a
+page own. [README.md](README.md) is the tour with examples; this file is the
+map. The rest of the kit (skills, the world template, tools) and its rules are in [AGENTS.md](AGENTS.md).
+
+## Layout
+
+Each area is a folder under `src/` whose `index.ts` is its package export, `altspacevr-kit/<area>`. `biome.jsonc` holds each
+area to the ones below it with `noRestrictedImports` (`math`, then `sdk`, then `ui` and `net` side by side, then
+`features`), and `noImportCycles` covers the rest.
+
+- `src/math/` is plain maths with no SDK and no clock of its own: every call that depends on time takes it as a
+  parameter, so every page computes alike. `geometry.ts` is vectors and rotations, `readers.ts` the checks that read
+  untrusted values, `random.ts` the seeded random (`seededRandom`), `fade.ts` eases a value to its target at a capped
+  rate and turns round from where it got to, and `cycle.ts` places every page at the same moment of a wall-clock cycle
+  and blends round a loop of stops. A world's game rules (a battle, a shop) are the world's own code, built on these.
+- `src/sdk/` is the only kit code besides `src/ui/` that touches `BS.*`. `bs.ts` declares the part of the app's API the
+  kit and its worlds use, as the SDK ships no typings. `store.ts` is the space-state store; `stateWrites.ts` serializes
+  writes per key and retries rate limits with the latest queued value while its ownership predicate holds. `objects.ts` finds scene
+  objects by name in the table the SDK hands the page at load (Unity is asked only for a name missing or shared there),
+  says what a missing one is for, names an object by its full path from that table (`objectPath`, and `objectsUnder` for
+  a holder's family), and checks the loaded scene carries the page's build stamp.
+  `presence.ts` counts the local player's contacts with a zone and follows the local head while its pose is fresh.
+  `capabilities.ts` lists every member of the app's API the kit and its worlds call, grouped by what a player loses
+  without it; a page reads it once at boot, logs one `[capabilities]` line and a warning per missing group, and
+  `unityBridge.ts` turns the undocumented component bridge's groups into what the page may call.
+  `oneShots.ts` reads tagged one-shots and their sender; `roles.ts` asks the app's role token whether the local player
+  owns the world. `quadClicks.ts` supplies world corners and click points for unit quads, refreshing after parent moves.
+  `placement.ts`, `bsValues.ts` (vectors, and `hexColour` for a colour a graph parses), `deviceStorage.ts` and
+  `errors.ts` are small helpers.
+- `src/ui/` draws every panel and radial button in one theme: one file per primitive (`panel`, `card`, `title`,
+  `readout`, `button`, `toggle`, `slider`, `offerCard`, `menu`, `board`, `radial`, `spotMenu`), `theme.ts` for the tokens and
+  `DEFAULT_THEME`, `transitions.ts` for the fades every primitive shows and hides by, `elements.ts` for the element
+  helpers under them.
+- `src/ui/pageBoards/` builds DOM parts for page textures. `title.ts` owns title signs and purse readouts;
+  `offer.ts` offer cards and button labels; `row.ts` fixed-width card rows; `current.ts` the current panel;
+  `footer.ts` notes and actions; `frame.ts` the optional header/body/footer slots. `styles.ts` holds neutral solid
+  background tokens. `dom.ts` compares fields before writing; `state.ts` keys visible content; `textFit.ts` measures
+  and caches canvas widths, shrinks and ellipsises, never below `PAGE_TEXT_FLOOR` (18 design px, the least a headset
+  reads from a board), and refits when fonts load. Content uses `MenuContent`, including
+  optional `current`. Add the next board part here as its own module and export it through `index.ts`; world words,
+  pictures, fonts, decorations and skin stay in the world.
+- `src/net/` is a room playing together. `room.ts`: host election and a split room healing; a present host changes only
+  by an authenticated handover, departure or silence, including handing the game to a newer build. `builds.ts`: the
+  build stamp and banner, each player's announced build, the line of hosts.
+  `updates.ts`: the once-a-minute check of the live script and what an update means for this page. `alive.ts`: the
+  host's alive stamp and the reset for a joiner of an empty room. `requests.ts`: requests that resend until the state
+  they ask for shows, capped per sender, carrying the owner's `fromAdmin`. `owned.ts`: the host's guard over the keys it
+  owns; an echo counts once and consumes every older write still in flight on that path. `snapshotLink.ts`: the
+  snapshot one-shot and the host's phase beat. `schema.ts`: the snapshot schema that packs,
+  reads and checks a record.
+  `RoomWiring.handoverTag` is optional and defaults to `${hostPath}:handover`.
+  A silence claim remembers the host it challenged: that host's refusal or authenticated beat withdraws the claim
+  while the host remains present. Pending store writes and long local frames restart the silence grace. After applying
+  a map change, a world calls the returned `RoomHandover.deferSilence()` to give delayed messages the same grace.
+  `HostedRoom.claimEpisode` belongs to the election and owned-key guards: each key is restored once during a dispute,
+  which ends after a claim window without a conflicting claim, beat or owned value. Following another host also ends it.
+  `Store.write` and `share` accept an ownership predicate checked before each attempt; `guardOwned` supplies it for
+  host-owned keys and drops writes from followers. `Store.writing()` includes queued, in-flight and retrying writes.
+- `src/features/` holds a feature many worlds share as one declaration built from the areas below: `versionBoard.ts`,
+  a build's version and notes on a board, with the one status that drives the board and any notice.
+  `pageScreens.ts` scales layout coordinates, places design-sized screen areas and projects unit-quad clicks into DOM
+  actions through the sheet mapping. `pageScreens/sheet.ts` owns viewport pinning, the body turn-back from visible
+  dimensions and page offsets, and the single scene message requesting browser size. `pageScreens/pacer.ts` owns
+  registered screen updates: 250 ms beat, 100 ms change request, three changed faces per frame, immediate forced
+  writes. Its clock is injectable. The Transform bridge reads world corners, including parent scale; a click
+  refreshes them across map moves. Add sheet machinery here, board DOM under `ui/pageBoards/`.
+  `joinNotices.ts` shows the app's native toast and a chime when another player arrives: the world gives the words, a
+  scene graph (On JS Return Value into BS Add Toast Message) and a 2D chime source; the arrivals the app reports at page
+  load and quick reconnects stay quiet.
+  `travelVeil.ts` pins a world's shell round the page's own player's head and plays one 0-to-1 timeline in `_Tint`'s
+  alpha (`_Glow` the swirl's colour): shut at `VEIL_SHUT_AT`, the jump, the rush to `VEIL_OPEN_FROM`, then open; a failed
+  jump still opens. The world's shader draws every beat from that value.
+- `src/text.ts` holds every sentence the kit writes, to a player or the console. Words a player reads that belong to a
+  world come in as parameters.
+- `checks/` is what each world runs: `biome-base.jsonc`, `style-rules.ts` (each rule a function over files),
+  `check-boot.mjs`, `jscpd.json`, `world-checks.yml` (the CI to copy) and `world-words.json` (the genre words nothing
+  that ships may use). `sdk-watch.mjs` and `sdk-watch.yml` (the scheduled CI to copy) compare a world's pinned creator
+  SDK with the registry's newest: every SDK name the kit and the world use must survive, the docs' changes are listed,
+  and each entry of `sdk-workarounds.json` (a gap the SDK leaves and how the kit or a world covers it, with search
+  terms) whose terms the new docs mention is flagged as possibly solved natively.
+
+## Rules every area keeps
+
+- Nothing in the kit names a world or a world's things, and no game's rules live here: a battle, a shop or a score
+  belongs to the world that plays it. Examples are invented.
+- The page decides when something changes and Unity carries it in between. Every call crosses the app's bridge
+  asynchronously, which is fine for tens of changes a second and wrong for anything per frame, so nothing moves, fades
+  or animates from the page per frame: a route unit gets one pace per straight stretch, and a panel fades in a handful
+  of opacity steps.
+- Anything drawn is built into the scene, where it gets static batching, lightmaps, occlusion culling and Quest texture
+  compression. The page shows, hides, places and recolours what the scene holds, from pools the scene sizes.
+- The app defines `BS` only once the page has loaded, after the bundle's modules run, so no module touches `BS` as it
+  loads; `check-boot.mjs` loads every module without it and fails the one that does.
+- The host decides and every page computes alike, so a page that takes over hosting holds the game as it stands.
+- A request names the state it asks for, so a repeat is turned down as stale and a resend to a new host buys nothing
+  twice.
+
+## A world on the kit
+
+A world depends on the kit by tag, so a kit change reaches a world only when that world
+moves its pin. `README.md`, Using it from a world, has the lines a world's checks take from the kit.
+
+**Starting a world.** A new world is its own repo. Its creator's agent follows
+`skills/onboard-a-new-creator/SKILL.md`: the tools at the versions the kit needs, the kit's `template/` copied to the
+repo root (`AGENTS.md`, `CLAUDE.md`, the `.gitignore` that keeps regenerated files out of git), the Unity project,
+the services the creator chooses, and a first-run check.
+
+**Adopting it.** Install the newest tag, then name it in the shorthand npm resolves the same way on every machine
+(`README.md`, Using it from a world, has both lines). A world's CI starts from `checks/world-checks.yml`.
+
+**Moving a world's pin.** The install line above with the new tag, the dependency set to it, `npx altspacevr-kit-skills`
+in `page/` so the world's agents read the skills of that tag, the world's `npm run check`, and one commit (`build: pin
+the kit at v<x.y.z>`). Code a world needs that left the kit (a game's rules) becomes the world's own, copied from
+the tag it last pinned.
+
+**Uploading a world.** In this order:
+
+1. Stamp the scene last: the world's scene generator names a fresh stamp object and writes the same name into the
+   page, since the app keeps a built scene cached for minutes after an upload and never a page (`carriesSceneBuild`).
+2. Build: the world's build script writes `buildBanner(stamp)` as the bundle's first line, and stops on `notesProblem`
+   and on a scene that doesn't carry the stamp.
+3. Check the world the uploader has selected by its id, slug and address, not only its name.
+4. Upload. Every page in the room reads the new banner within a minute and asks its player to rejoin.
+
+## What a page can own
+
+Each capability measured page-created against scene-built, in SDK Play mode and the desktop app, with real hands for
+the rows that need them; the pick weighs performance first, then reliability.
+
+| Capability | Page path | Measured | Pick |
+| --- | --- | --- | --- |
+| Trigger zones | `new BS.GameObject`, `SetLayer` to the zone layer, `BoxCollider` with `isTrigger`, `ColliderEvents` | Fires for the same parts as a scene-built zone in the same place, within 0 to 14 ms of it: torso, head and the two feet colliders. A player's hands fire neither kind. Twenty page zones beside fifteen scene ones raise no errors; frame time wasn't measured, as a zone only raises events and the page polls nothing. | The page creates them. Anything that reacts to a hand is a clickable or a grab handle. |
+| Clickables | The same with a solid collider on the UI layer | Clicks arrive under the same pointer range as a scene object's (about 3 m for the desktop laser); the event carries no point or player. | The page creates them. |
+| Grab handles | `GrabHandle` on a page-made body with a `Rigidbody` | Grab and drop events arrive, and a distance pull carries the object to the hand. A direct hand grab registers but binds no joint, so the object keeps its own physics; the fix to prove is a World Object on the body, which a mounted body needed before it would swing. | Page-made where a distance pull is enough; anything carried in the hand stays scene-built until the fix is proven. |
+| Synced objects and mounts | `SyncedObject`, joints | Not measured from the page. | Scene-built. |
+| Sound | Scene-built pooled `AudioSource`s the page moves with `SetPosition` and plays by clip index | A moved pooled source plays at its new spot. A page-created source plays only from a URL. | Scene-built pools, clips by index; long music streams from the world's assets. |
+| Animation | Legacy clips on scene objects, restarted by `SetActive` off and on | As built. | Scene-built. |
+| Visibility and transforms | `SetActive`, `SetPosition`, `SetLocalScale` on scene objects | As built. | The page drives scene objects. |
+| Renderer colour, particles stopping and starting | The undocumented `BS.Unity.Renderer` (`SetMaterialColor`, `ClearMaterialProperties`) and `BS.Unity.ParticleSystem` (`Stop`, `Play`) through `GetComponentAsync` | Works in the app, on objects with a BS Object Id; a colour sent in the same tick as `SetActive(true)` lands frames later. | Read once at boot (`readUnityBridge`), with every effect still switching without it. |
+| Renderers, textures, particle systems, clips | Not candidates | A page-made renderer misses batching, lightmaps, culling and texture compression. | Scene-built. |
+
+What the app does to a page, measured:
+
+- A page reload (`location.reload()`) reloads the whole space: the app leaves the room and loads the instance again
+  with the loading cage shut, so the player can't walk. Pages never reload themselves; every newer build asks its
+  players to rejoin (`net/updates.ts`).
+- A room's next join after it empties is a fresh instance with no space state, and space state belongs to one
+  instance. A solo game can't resume once everyone has left.
+- `pose-update` arrives only while a player moves, and some clients send it only on a teleport, so the last head pose
+  can be a spot the player left long ago; a panel that must face them orbits on a billboard (`ui/spotMenu.ts`).
+- As the scene loads, the SDK sends the page every object carrying an id, once, into `scene.objects`; reading a name
+  there costs nothing, while each `Scene.Find` is a round trip that waits on Unity's frames. Thousands of them held a
+  world's boards and music back by tens of seconds, so the kit reads the table first.
+- A page's console lines land in the app's `Player.log`, prefixed `[Ora JS]`, the first place to look when something
+  works in Play mode and not in the app.
+- SDK Play mode gives a page no role token, so the owner's controls show only in the published world.

@@ -1,0 +1,120 @@
+---
+name: place-furniture-and-props
+description: "Use when furnishing a room or placing props and scenery players can touch: placement, seats, solidity and real-world plausibility."
+metadata:
+  sdk-checked: "4.0.37"
+  sdk-checked-on: "2026-12-08"
+---
+
+# Place furniture and props
+
+## Furniture and props
+
+- Orientation: measure, don't eyeball. Raycast down the piece's centre line: the backrest is the high side, the seat the low
+  side (chesterfield arms are as tall as the back, so averaging fails).
+- Furniture you sit on needs colliders; seats are the SDK's Seat prefab at cushion height, named "Seat <Thing> <Where>" with
+  the blue `sv_label_1` Scene-view icon, feet on the surface below and an exit position on the floor that a player-sized
+  capsule fits at (behind the seat at tables, in front otherwise).
+- A bed or pod you lie in is a seat tipped onto its back: its up runs along the bed toward the pillow and its forward
+  points at the ceiling, so the seat pose's legs (down its y, toes along its z) stretch out flat. Give it its own pose with
+  straight legs (feet about 0.86 m below the pelvis) and view mode Follow Seat so the player looks up; the app lays the
+  avatar flat. The SDK's floor placement and seated headroom don't apply to it; check its exit only.
+- Leave walkways wide enough for a player capsule between furniture; players get stuck between a sofa and a table.
+- A table people put grabbables on gets a collider matching its top (a thin round or box collider at the top surface);
+  model colliders are often a tiny default box at floor level. Pure decoration (presents) gets no collider at all.
+- Things placed on furniture (doilies, books) must sit wholly on or in it: check bounds against the surface, nudge or scale
+  until nothing hangs off or clips through. Props side by side (two candles, a row of jars) get checked against each other
+  the same way.
+- A stack or pile (firewood) is settled by a drop test against what's under it, each piece on its largest flat face, with
+  small air gaps; pieces placed by eye float or sink into each other.
+- Every generator that places static scenery ends by running the placement check (`AltspaceVRKit.ScenePlacement.PlacementCheck` in the kit's Unity package)
+  on what it placed, against the visible meshes, never the colliders (a walkable ground collider is coarser than the
+  ground you see): a resting piece's lowest points within 1 cm of the surface under them, a hung piece's attachment points
+  on its declared support, and anything moving or floating on purpose named in an explicit opt-out.
+- Seat a post, bar or trunk by sinking its foot 3-5 cm below the ground sampled under that foot, never at a typed height:
+  on a slope a typed height leaves one side hovering. The floating check counts a foot that passes through a surface as
+  standing, so a sunk foot passes wherever the ground lies.
+- Loose props (tools on a rack, urns, a ledger, a wheelbarrow) are their own models (reusable across worlds), and
+  live in the scene: a generator seeds them once from a layout file as prefab instances in a container beside, not under,
+  anything a hook-up rebuilds, skips every seed already in the scene, and never moves one. After that they are moved by
+  hand. The seeding menu ends with the placement check; a loose prop leans, tilts and stands on uneven stone, so it rests
+  when its lowest point meets what is under it (other props count, an urn stands on its stand), not when its whole base
+  does. A leaning prop also needs its upper half on something (a board, a wall, another prop), measured from just
+  behind each corner: a line cast from a point lying on a face never meets that face, so exact contact reads as air. A
+  hung prop holds on at the top of the side facing the wall its seed names, not at its pivot. The check also
+  fails any non-static object inside a prop (a rack peg, a displayed weapon, the shopkeeper), skipping volumes such as
+  mist that wrap the whole prop: a layout drawn before the rack was filled puts props on its pegs.
+- An animal or prop resting on something soft or curved is placed for its whole footprint at its real heading: cast
+  down under each foot (paws at about +-0.1 m across and +-0.18 m along a cat) and keep the spot only where every foot
+  lands within 2 cm of the same surface and clear of seats; a single centre ray puts it half over a mattress edge or
+  sunk into the gap behind a cushion. A test casts the same feet on the built scene.
+- A resting animal or prop that no shadow-casting light reaches gets a contact shadow: a quad laid on its surface a
+  few millimetres proud, multiplied over it, dark out to the body's outline and fading beyond (a
+  `ContactShadow` shader). Without it the piece looks pasted on; a realtime shadow light for it costs far more on Quest.
+- Join pieces into one surface only when the real object is continuous. Installed furniture keeps its construction:
+  cushions on flat supports, tube collars around acrylic, straight trim against walls, and small radii on hard parts.
+  Check all static mesh pairs with room-space BVHs; allow designed penetrations by part name and physical reason.
+  Shared split vertices are seams, not crossings. Check flat standing bases and mount contact separately from overlap.
+- Pictures need their backing clear of the wall surface, or the logs show through the canvas.
+- Plates on log walls (sockets, switches): measure the wall across the plate's whole footprint against visible geometry
+  only (temporary mesh copies on a spare layer; wall colliders are flat boxes that don't follow the logs, and merged copies
+  of the plate's own parts get in the way), seat the plate's back box 2 mm proud of the highest point and run it back into
+  the log, and pick a height on a log's crest. Unmerge, or keep unmerged, anything you move after merging.
+- Floor lamps and pendants seen from below need closed undersides.
+- Curtains: plain panels on rings, folds of uneven width that deepen towards a softly uneven hem, ending a little below
+  the window unless asked otherwise; tie-backs and swags read as costume. Cloth that shows the wall's grain through it
+  reads as tinted film, so keep it nearly opaque; a woven tile with a normal map (threads, slubs, a stitched hem) is what
+  makes it read as fabric. Lightmap it with the room: probe-lit cloth by a window takes the window spill lights' glare
+  and floats. Seat each bracket on the visible wall (raycast temporary copies of the log meshes, rod on a log crest) and
+  keep every ring between the brackets.
+
+## Hand-solid scenery
+
+- Every collider is a simple primitive (box, capsule, sphere), never a mesh, except one coarse walkable-ground mesh per
+  outdoor map ([optimize-meshes-and-materials](../optimize-meshes-and-materials/SKILL.md)).
+- Collider sizes come from each model's measured bounds (or the builder's own exported numbers), never from numbers
+  copied by hand into a second script: a builder that changes a model would leave a copied size silently wrong.
+- A collider fits its surface: on it or up to about 5 cm inside it, never outside, since being stopped by air beside a
+  tree is worse than brushing partly into it. Unity has no cylinder collider, so upright round things (trunks, turrets,
+  posts, pillars) get a capsule of their width and height with the rounded ends buried in the ground and the canopy or
+  roof; a round tabletop gets two or three thin boxes rotated into a hexagon or octagon within a few cm of its edge;
+  rocks get one or a few boxes inside their outline; a fence gets a thin box per straight run at its rails' height and
+  thickness.
+- Soft or small things get no collider at all: bushes, flowers, grass, small plants, loose dressing and small props
+  (glasses, bottles, books, cups) a hand or body would expect to brush through. A group of small things inside or on
+  something larger (a shelf of glasses, a crowded counter) collides as that larger thing alone, with one simple
+  collider for the whole shelf or counter. Small props players pick up are grabbables and follow the grab rules instead.
+
+- Hands pass through anything players can stand on or teleport onto, except UserLayer8 and Grabbable (the SDK's layer table), so
+  solid things are placed by role: walls, pillars, signs, tables, fences, trees and rocks within reach, building and
+  tower bodies, furniture, props, barricades and gates go on a UserLayer9-15 layer (popular social worlds do the same,
+  so nobody climbs what the creator didn't mean them to), where hands and bodies bump into them and the teleport line stops with a red cross (nobody
+  teleports into a wall or onto a table). Floors, ground, roads, terraces and stairs stay on a walkable layer so
+  teleport lands there; hands pass through those unless they move to UserLayer8, which only after it's shown that the
+  hand's grab scan never takes hold of a plain floor on it.
+- A surface nobody should end up on (roofs, palisade and watchtower tops, rock tops, ground beyond the bounds) goes on
+  the same UserLayer9-15 layer: the teleport line stops at it with a red cross before anyone lands, nobody can stand on
+  it, and hands bump into it. The out-of-bounds guards ([keep-players-in-bounds](../keep-players-in-bounds/SKILL.md)) stay as the backstop (flying, odd angles)
+  but rarely fire.
+- Hands pass through wherever they do fine work: a game board, a workbench or any spot where players pick up and place
+  small things (chess on a side table is clumsy enough without the hand bumping the board). There the play surface
+  stays hand-passable while the rest of the furniture (legs, sides, the table's own edges away from the board) is
+  solid.
+- A hand-solid collider is a simple box with no gap a hand can wedge in: furniture against a wall shares one box, and
+  narrow gaps between solid props are closed or widened.
+- A row of irregular parts (palisade stakes, each with its own wobble and lean) gets a box per stretch, fitted to the
+  parts as built and faced at the most recessed one, splitting the stretch wherever one more part would sit over 5 cm in
+  front of the box. A worst-case box for the whole row leaves hands 10-20 cm inside the logs.
+- A part built from a skeleton and rounded (a skinned trunk) is measured on the built surface, not the skeleton, which
+  the rounding and the bulge move.
+- A face half covered by a neighbouring shape (overlapping mesas) still gets its boxes along its whole length: lining
+  only faces wholly in the open leaves gaps the walk, and a player, slip through into the rock.
+- A layer can change what a light reaches (its culling mask), so moving objects between layers is checked against
+  every light's mask before and after, and a rebake follows if lighting changed.
+
+## SDK docs
+
+The SDK's own pages are the source of truth for component fields, limits and APIs; read the page before relying on an API fact here.
+
+- [building-in-unity/layers.md](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/building-in-unity/layers.md)
+- [building-in-unity/seats.md](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/building-in-unity/seats.md)
