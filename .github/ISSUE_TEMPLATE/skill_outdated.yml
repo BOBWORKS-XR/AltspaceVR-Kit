@@ -1,0 +1,20 @@
+name: A skill is wrong or outdated
+description: A skill disagrees with the SDK, the app or a better method.
+labels: [skill fix]
+body:
+  - type: input
+    id: skill
+    attributes: { label: Skill, description: "Its folder name, such as bake-lighting." }
+    validations: { required: true }
+  - type: input
+    id: kit
+    attributes: { label: Kit version }
+    validations: { required: true }
+  - type: input
+    id: sdk
+    attributes: { label: Creator SDK version }
+    validations: { required: true }
+  - type: textarea
+    id: wrong
+    attributes: { label: What is wrong, description: "Quote the passage, and say what the SDK docs or the app do instead, with a link or how you measured it." }
+    validations: { required: true }

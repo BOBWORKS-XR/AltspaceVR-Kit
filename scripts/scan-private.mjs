@@ -9,6 +9,8 @@ const SKIP_DIRS = new Set(["node_modules", ".git", "dist", ".claude", "coverage"
 const TERMS_FILE = ".private-terms";
 // The list of terms and the scan that loads it name what they look for; nothing else may.
 const NOT_SCANNED = new Set([TERMS_FILE, "scripts/scan-private.mjs"]);
+// GitHub reads the repository's owner from these two, so they name its account; the shapes still apply to them.
+const OWNER_FILES = new Set([".github/CODEOWNERS", ".github/ISSUE_TEMPLATE/config.yml"]);
 const BINARY = /\.(webp|png|jpe?g|gif|ico|pdf|zip|gz|woff2?)$/i;
 
 // Shapes, not names: these mean the same thing in anyone's checkout.
@@ -61,6 +63,15 @@ function lineOf(text, index) {
   return text.slice(0, index).split("\n").length;
 }
 
+function repositoryOwner() {
+  try {
+    const remote = execFileSync("git", ["remote", "get-url", "origin"], { cwd: root, encoding: "utf8" });
+    return /github\.com[:/]([^/]+)\//.exec(remote)?.[1] ?? null;
+  } catch {
+    return null;
+  }
+}
+
 function scan() {
   const terms = localTerms();
   const findings = [];
@@ -72,7 +83,8 @@ function scan() {
       const match = pattern.exec(text);
       if (match) findings.push({ file: relative, line: lineOf(text, match.index), label });
     }
-    const lower = text.toLowerCase();
+    const owner = OWNER_FILES.has(relative) ? repositoryOwner() : null;
+    const lower = (owner ? text.split(owner).join("") : text).toLowerCase();
     for (const term of terms) {
       const at = lower.indexOf(term.toLowerCase());
       if (at !== -1) findings.push({ file: relative, line: lineOf(text, at), label: `a private term (${term.slice(0, 2)}***)` });

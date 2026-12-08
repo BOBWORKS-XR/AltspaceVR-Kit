@@ -1,7 +1,10 @@
 # Contributing
 
-Fixes, new skills and better methods are welcome. Open an issue to discuss anything large first; a small fix can go
-straight to a pull request.
+Fixes, new skills and better methods are welcome. Questions and ideas go to
+[Discussions](../../discussions); a bug, a skill request or a skill that is wrong
+goes to an issue from its template. Open an issue to discuss anything large first; a small fix can go straight to a
+pull request: fork the repository, branch, and open the pull request against `main`, filling in its template. Report a
+security problem privately, as [SECURITY.md](SECURITY.md) says.
 
 ## What belongs in the kit
 

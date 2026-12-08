@@ -1,0 +1,11 @@
+name: Skill request
+description: Something you want to build that no skill covers yet.
+labels: [skill request]
+body:
+  - type: textarea
+    id: goal
+    attributes: { label: What you want to build, description: "In a creator's words: what a player should see or do." }
+    validations: { required: true }
+  - type: textarea
+    id: tried
+    attributes: { label: What you tried, description: "Skills you read, what your agent did, where it went wrong." }
