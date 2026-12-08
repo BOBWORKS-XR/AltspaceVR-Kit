@@ -17,7 +17,9 @@ export const TEXT = {
     readFailed: (feature: string, path: string, reason: string): string =>
       `${feature}: could not read "${path}" (${reason}); it starts empty.`,
     writeFailed: (feature: string, path: string, reason: string): string =>
-      `${feature}: could not share "${path}" (${reason}); the change stays on your screen only.`,
+      `${feature}: the app refused to share "${path}" (${reason}), so the change is dropped for everyone; the SDK's space-state Errors list what the code means.`,
+    writeLocal: (feature: string, path: string): string =>
+      `${feature}: no shared state here (Play mode without local multiplayer), so "${path}" changes on this client only.`,
     unavailable: (reason: string, keptLocally: string): string =>
       `Shared state unavailable (${reason}), so ${keptLocally} stay on this client.`,
   },
@@ -142,6 +144,8 @@ export const TEXT = {
       `Snapshot: the other players missed one update (${reason}); the next one carries it all.`,
     tooLarge: (bytes: number, limit: number): string =>
       `Snapshot: an update of ${bytes} bytes is over the app's ${limit}-byte limit for one message, so it was kept back and the other players' copies stop following the host. Split the world's snapshot into parts that each fit, or send less in it.`,
+    unreadable: (field: string): string =>
+      `Snapshot: the host packed a "${field}" its readers reject, so every other player's copy stops at the last good snapshot. Find what puts a value of the wrong kind in "${field}" (a NaN, a negative count, text outside its list) and fix it at its source.`,
     beatMissed: (reason: string): string =>
       `Snapshot: the other players missed one heartbeat from the host (${reason}); the next one follows shortly.`,
   },
