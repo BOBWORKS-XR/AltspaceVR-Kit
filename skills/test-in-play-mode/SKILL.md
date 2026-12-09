@@ -10,6 +10,14 @@ metadata:
 
 ## Play mode and the page
 
+- Tool names such as `execute_code` and `read_console` below are for CoplayDev. With Creator Works, follow
+  [drive-unity-with-mcp](../drive-unity-with-mcp/SKILL.md) for the supported equivalents and C#-only steps.
+- Entering Play Mode and loading the page are separate checks. Look for the page's ready signal or an observable
+  effect and read the Console before testing gameplay. If the browser did not load, mark tests that depend on the
+  page as not run.
+- A graph that runs in Play Mode can still contain nodes the app will not run. Check the saved graph with the
+  SDK's [Build Validation](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/visual-scripting/overview.md#build-validation),
+  then test the real input or event in the app. A graph that runs only when invoked manually has not passed this check.
 - Play mode serves `Assets/WebRoot` at `http://localhost:42068/`; page `console.log` shows in the Unity Console prefixed
   `[Ora JS]`.
 - Every Play pass ends by reading the console's errors (`read_console`, types `error`) and accounting for each. A graph's
@@ -114,3 +122,4 @@ The SDK's own pages are the source of truth for component fields, limits and API
 - [getting-started/testing-in-play-mode.md](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/getting-started/testing-in-play-mode.md)
 - [multiplayer/local-testing.md](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/multiplayer/local-testing.md)
 - [reference/ai-agents-mcp.md](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/reference/ai-agents-mcp.md)
+- [visual-scripting/overview.md](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/visual-scripting/overview.md)
