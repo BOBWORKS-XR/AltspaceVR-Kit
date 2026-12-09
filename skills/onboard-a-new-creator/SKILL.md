@@ -30,12 +30,12 @@ missing, then check again. Install only the per-feature tools for features the c
 | Node.js | The page script's build and checks; `npx altspacevr-kit-skills` | 22.18 or newer (the current LTS is best) | `node --version` |
 | Unity Hub and the Unity editor | The world itself | exactly the version the SDK's [installation](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/getting-started/installation.md) page names, with Android and Windows build support | the Hub lists that editor with both modules |
 | A Unity bridge for the agent | The agent working in the editor | see [set-up-creation-services](../set-up-creation-services/SKILL.md) | the agent lists the open scene |
-| uv | Starting the Unity bridge's server | a current release | `uv --version` |
 
 **Per feature: install only when the world uses it**
 
 | Tool | Needed for | Version | Check |
 | --- | --- | --- | --- |
+| uv | When the chosen bridge or its install guide requires it | a current release | `uv --version` |
 | Python and the kit's `tools/requirements.txt` | Generated sound (`sound.py`) and the Blender helpers | 3.11 or newer | `python -c "import numpy"` |
 | ffmpeg | Generated sound | a current release | `ffmpeg -version` |
 | Blender | Building models from scripts | the current LTS | `blender --version` |
@@ -62,15 +62,24 @@ app, and an existing project on another version isn't the place to start a new w
 
 ## Services
 
-Follow [set-up-creation-services](../set-up-creation-services/SKILL.md) for MCP for Unity (recommended for everyone)
-and for each service the creator chose.
+Follow [set-up-creation-services](../set-up-creation-services/SKILL.md) for the chosen Unity bridge and other services.
+Keep an existing working bridge unless a required step needs a different capability. See
+[drive-unity-with-mcp](../drive-unity-with-mcp/SKILL.md) for the differences.
+
+## Already have a world?
+
+Try the Kit on a disposable working copy first. Keep the existing Unity and SDK pins, assets, scene, page entry point,
+and per-project AI connection. Compare the template with the project's agent instructions and merge what applies
+instead of replacing those instructions, the package manifest, or ProjectSettings. Add the page dependency and sync
+the skills without replacing the existing page build. Review the diff before adding the optional Unity tools. Open
+the copy in its existing editor version, check the scene and bridge target, then run the saved-scene checklist.
 
 ## First-run check
 
 Report each line as passed or failed with what to do:
 
 - Every tool in the table answers its check in a fresh terminal.
-- With the world open in Unity, the agent reads the scene through MCP for Unity.
+- With the world open in Unity, the agent reads the intended scene through the chosen editor bridge.
 - The SDK's Builder checklist runs on the saved scene ([publish-a-world](../publish-a-world/SKILL.md)).
 - The kit's skills are in `.agents/skills/`.
 - Each chosen service passes its check.

@@ -1,6 +1,6 @@
 ---
 name: drive-unity-with-mcp
-description: "Use when an agent controls the Unity editor through either Unity bridge (MCP for Unity or Creator Works MCP): running editor code, scripted edits, checklists and screenshots from code."
+description: "Use when an agent inspects, edits or tests a Unity project through MCP for Unity or Creator Works MCP: check the project, choose supported tools, and recover a pending command without running it twice."
 metadata:
   sdk-checked: "4.0.38"
   sdk-checked-on: "2026-12-08"
@@ -8,14 +8,29 @@ metadata:
 
 # Drive Unity with MCP
 
-Two Unity bridges work with the kit; use the one the creator has, one per project.
+Use the creator's working Unity bridge. Verify the project and open scene with a read-only call before editing. A
+connected server is not proof it points at this editor. Do not silently change a shared selection or add another bridge.
 
-- **MCP for Unity (CoplayDev)** runs editor C# with `execute_code` and sets itself up for most agents.
-- **Creator Works MCP** knows the Creator SDK's `BS.*` contracts and builds Visual Scripting graphs checked by the SDK's
-  own validator; read its tool list for the call that runs editor code.
+- **MCP for Unity (CoplayDev):** use its installed skill and tool list. CoplayDev-specific recipes using `execute_code`
+  require that capability.
+- **Creator Works MCP:** start with `get_bridge_status` and `get_unity_scenes`. Use a focused
+  `query_project_state` for hierarchy or components, `capture_unity_screenshot` for images, `control_play_mode`
+  for Play Mode, and `get_console_logs` for errors. Check the connected version and tool profile before assuming a
+  tool is available.
 
-Where a skill says `execute_code`, use the bridge's tool that runs C# in the editor; everything else (the checklist,
-screenshots, scene edits) is the same code through either.
+Creator Works does not expose a general `execute_code` equivalent. For C#-only steps, use an existing reviewed editor
+command if appropriate, ask the creator to do the step in Unity, or mark it untested. Do not substitute an unrelated
+tool, patch serialized scene data, or switch the bridge without asking. The app's player MCP is separate from both
+editor bridges; use [test-in-the-app](../test-in-the-app/SKILL.md) for a running Altspace world.
+
+When a Creator Works write returns pending, use its command and project IDs with `get_unity_command_status`. A timeout
+doesn't establish whether Unity applied it. Check the original result and the affected state before considering a
+retry. After changing editor scripts, verify successful compilation and check the Console before invoking a menu
+command; an idle editor alone does not establish that it loaded the new code.
+
+If the intended project is closed, let the creator open it for live checks, or use an existing reviewed batch
+validator on a disposable copy. Do not send live calls to a different open project. For a batch check, report
+the validator's own output and compilation errors separately from whether the editor exited cleanly.
 
 ## Unity
 

@@ -27,6 +27,9 @@ well; follow its pages for setup on each agent and system, the tool list and the
 - A test that needs the real rig goes here, never to Play mode, whose desktop player has only the `BSLocalCharacter`
   body: hands in trigger zones, distance grab and ownership, seats, teleport arcs, and how far the camera
   draws.
+- Check the result of each movement before taking the next action. Reaching a location or getting a successful MCP
+  response does not prove which world event ran. For ambiguous outcomes, confirm the expected state change in the
+  log or the world's read-only QA hook; mark the cause unverified without that evidence.
 - Frame rate, comfort and how it feels still take a person in a headset ([measure-performance](../measure-performance/SKILL.md)).
 
 ## Starting and reloading
