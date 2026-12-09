@@ -38,14 +38,15 @@ function pointAtInstalledDocs(skillFile, docsRoot) {
   writeFileSync(skillFile, text.split(SDK_DOCS_BASE).join(`${local}/`));
 }
 
+// the world's own skills at a kit skill's path, read before any write; asking the disk also catches a case-only clash
+function clashesIn(home, names) {
+  if (!existsSync(home)) return [];
+  const synced = previouslySynced(home);
+  return names.filter((name) => !synced.includes(name) && existsSync(path.join(home, name)));
+}
+
 function syncInto(home, names, version, docsRoot) {
   mkdirSync(home, { recursive: true });
-  const own = readdirSync(home).filter((entry) => !previouslySynced(home).includes(entry));
-  const clash = names.filter((name) => own.includes(name));
-  if (clash.length > 0) {
-    console.error(`${home} already has its own ${clash.join(", ")}; rename the world's copy, then sync again.`);
-    process.exit(1);
-  }
   for (const name of previouslySynced(home)) rmSync(path.join(home, name), { recursive: true, force: true });
   for (const name of names) {
     cpSync(path.join(kitSkills, name), path.join(home, name), { recursive: true });
@@ -89,7 +90,13 @@ const root = worldRoot();
 if (process.argv.includes("--check")) checkInstall(root, version);
 else {
   const docsRoot = globSync(SDK_DOCS_LOCAL, { cwd: root }).map((found) => path.join(root, found))[0] ?? null;
-  for (const home of SKILL_HOMES) syncInto(path.join(root, home), names, version, docsRoot);
+  const homes = SKILL_HOMES.map((home) => path.join(root, home));
+  const clashes = homes.map((home) => [home, clashesIn(home, names)]).filter(([, clash]) => clash.length > 0);
+  for (const [home, clash] of clashes) {
+    console.error(`${home} already has its own ${clash.join(", ")}; rename the world's copy, then sync again.`);
+  }
+  if (clashes.length > 0) process.exit(1);
+  for (const home of homes) syncInto(home, names, version, docsRoot);
   syncRules(root);
   const docs = docsRoot ? ", linked to the installed SDK's docs" : "";
   console.log(`Synced ${names.length} skills and the world rules from AltspaceVR-Kit ${version}${docs}.`);
