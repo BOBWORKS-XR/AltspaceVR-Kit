@@ -27,8 +27,17 @@ worlds start Private; changing who can join is done on altvr.app and is the user
   memory even when the saved scene won't keep it. A light inside a prefab instance never keeps it (Bakery's lighting
   data doesn't reach it), so a prop lamp's Unity light stays switched off and its Bakery light alone bakes it.
   Rebuilding or recreating lights clears the marking too; rebake after.
-- Before confirming, read the Builder's selected world and check its id, slug and space URL, not only its name. The slug
-  (the world's web address) can be changed on altvr.app.
+- Before confirming, check the selected world's ID, slug, space URL and current visibility, not only its name or what
+  was true on the last upload. If the destination or visibility has changed, stop and confirm it with the creator.
+- For page changes, compare the page's referenced local files with the Builder confirmation's upload list and
+  review skipped files in the log. Follow [What gets uploaded](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/building-in-unity/publishing.md#what-gets-uploaded)
+  for the installed SDK. A file loading in Play Mode or existing on disk is not proof the Builder will publish it.
+- If an editor call times out or returns a warning after dispatch, inspect the original command, Builder log and
+  output before retrying. Record the saved scene and build result, then the destination and upload result separately.
+  Verify the published page or changed behaviour in the app; do not report an upload or a device pass from a local
+  bundle alone, or a scene rebuild from a page-only upload. For stale page assets, check the exact URLs the page
+  requests (including query strings) and compare their contents with the intended files. Report cache headers when
+  they help explain a mismatch, rather than assuming a fresh page means every asset is fresh.
 
 ## SDK docs
 
