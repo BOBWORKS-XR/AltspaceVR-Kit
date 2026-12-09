@@ -9,24 +9,25 @@ metadata:
 # Drive Unity with MCP
 
 Use the creator's working Unity bridge. Verify the project and open scene with a read-only call before editing. A
-connected server is not proof it points at this editor. Do not silently change a shared selection or add another bridge.
+connected server is not proof it points at this editor. Do not silently change which project a shared bridge targets
+or add another bridge.
 
 - **MCP for Unity (CoplayDev):** use its installed skill and tool list. CoplayDev-specific recipes using `execute_code`
   require that capability.
-- **Creator Works MCP:** start with `get_bridge_status` and `get_unity_scenes`. Use a focused
-  `query_project_state` for hierarchy or components, `capture_unity_screenshot` for images, `control_play_mode`
-  for Play Mode, and `get_console_logs` for errors. Check the connected version and tool profile before assuming a
-  tool is available.
+- **Creator Works MCP:** check bridge health and the open project and scene first. Query only the scene objects or
+  components you need. Use the bridge's supported tools for screenshots, Play Mode and Console errors. Follow the
+  tool list linked from the [provider README](https://github.com/BOBWORKS-XR/CREATOR-WORKS-UNITY-MCP#documentation)
+  and confirm which tools the connected version and profile expose.
 
-Creator Works does not expose a general `execute_code` equivalent. For C#-only steps, use an existing reviewed editor
+Creator Works does not expose a general editor C# execution tool. For C#-only steps, use an existing reviewed editor
 command if appropriate, ask the creator to do the step in Unity, or mark it untested. Do not substitute an unrelated
 tool, patch serialized scene data, or switch the bridge without asking. The app's player MCP is separate from both
 editor bridges; use [test-in-the-app](../test-in-the-app/SKILL.md) for a running Altspace world.
 
-When a Creator Works write returns pending, use its command and project IDs with `get_unity_command_status`. A timeout
-doesn't establish whether Unity applied it. Check the original result and the affected state before considering a
-retry. After changing editor scripts, verify successful compilation and check the Console before invoking a menu
-command; an idle editor alone does not establish that it loaded the new code.
+When a Creator Works write returns pending, check the original command's status using the returned identifiers.
+A timeout doesn't establish whether Unity applied it. Check the original result and the affected state before
+considering a retry. After changing editor scripts, verify successful compilation and check the Console before
+invoking a menu command; an idle editor alone does not establish that it loaded the new code.
 
 If the intended project is closed, let the creator open it for live checks, or use an existing reviewed batch
 validator on a disposable copy. Do not send live calls to a different open project. For a batch check, report
