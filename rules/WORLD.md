@@ -25,6 +25,11 @@ have been shown. Until then call it queued or not built yet.
 
 - The creator starts Unity. Never launch the editor from a shell.
 - Bake lighting only with the creator's yes, once per batch of changes, never between requests.
+- Every object has one owner: a generator or hand edits, never both. Generate the base structure once, with what follows
+  its edges or shape, and what repeats at scale or derives from other geometry; place everything else by hand in the
+  scene; model in Blender only what needs detail Unity can't make. Once a generated area
+  is accepted it is handed over and edited in place, committed, with git and Undo as the safety net; never regenerate an
+  area for a small change ([generate-geometry](../skills/generate-geometry/SKILL.md), Who owns an object).
 - Show the creator every visual change as pictures.
 - Confirm with the creator before every upload, and give every player-visible upload short plain-words patch notes.
 - Every world holds the headset's frame rate on every headset, Quest 2 included, with savings no player notices.
@@ -35,5 +40,6 @@ have been shown. Until then call it queued or not built yet.
 - Nothing a tool regenerates is committed; `.gitignore` lists them. Add a new kind of generated file to it the moment
   it appears. The exception is generated output that ships or that Unity holds by asset ID, which is committed: the
   uploaded page bundle (`Assets/WebRoot/script.js`), layout JSON Unity reads, installed model FBX files and baked
-  animation clips. A fresh clone then builds and uploads the same world without rerunning every generator.
+  animation clips. A fresh clone then builds and uploads the same world without rerunning every generator. A
+  handed-over area is no longer regenerated, so its scene and assets are committed like any hand work.
 - Secrets (API keys) live in environment variables, never in a file in the repo; the world's CI scans every change for them.

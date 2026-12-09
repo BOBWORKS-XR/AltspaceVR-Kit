@@ -92,19 +92,45 @@ metadata:
   strip of whatever lies behind on each side of the door, and the filler stands proud of the wall.
 - Occluder Static only on closed solid shell (see [cull-what-cannot-be-seen](../cull-what-cannot-be-seen/SKILL.md)).
 
+## Who owns an object
+
+Regenerating a world from scripts for every nudge makes each small change cost a rebuild and a bake, and one failed
+step can empty a whole piece; a hand fix on live generated output is undone by the next run. Both come from an object
+with two owners. Give each object one, once:
+
+- **Generate the base structure once.** Anything that follows its edges or shape is generated with it, so it stays
+  fitted when the structure changes. The two are handed over together once accepted; only a redesign of the structure
+  runs that part's generator again, from its changed input, and hands it over again.
+- **Generate what repeats at scale or derives from other geometry**, with hand-placed objects as its exclusions. Each
+  such step runs on its own, and only when what it depends on changes, never as part of a whole-world rebuild.
+- **Model in Blender** only what needs detail Unity can't make
+  ([use-the-blender-pipeline](../use-the-blender-pipeline/SKILL.md)).
+- **Place and edit everything else by hand in the scene**, including a handed-over structure: every placement, nudge,
+  resize, rotation, colour change or deletion.
+- **Hand an area over** once it is accepted: move it out of the generator's root (or unpack it, or drop its entry from
+  the generator's list), commit, and from then on edit it in the scene. A one-off fix to something a generator still
+  owns either goes into the generator's input or hands the object over; never leave a hand fix on live generated output.
+- **Each generator writes only under its own named root**, marks what it creates, deletes only marked objects there, and
+  is idempotent: find or create by name, the same input gives the same output and an unchanged diff. Run it only to
+  create something new or to re-derive data from changed geometry, never "to be safe".
+- **A generator that keeps running beside hand work** takes the hand intent as input: exclusion volumes it reads, a
+  layout or overrides file it applies again, painted masks. Running it changes only its own subtree.
+- **Checks run on the scene as committed**, so they catch a bad hand edit as well as a bad run.
+
 ## Generated skeleton, props as assets
 
-A generated world splits in two, so big changes are one rerun and small ones never need one:
+A generated world splits in two: a skeleton a generator builds, and props that are their own assets.
 
-- **The skeleton is generated**: rooms, walls, floors, ceilings, ribs, pipes, windows, doors, the light panels built into
-  ceilings, signs and decals. Rebuilding it replaces it whole.
+- **The skeleton is generated, then handed over**: the base structure and everything built into it. Once the creator
+  accepts an area, the generator stops owning it (see Who owns an object) and later changes to it are edits in the
+  scene; a new area comes from a run that adds only that part.
 - **Everything placed inside is its own asset**: furniture, consoles, terminals, racks, lockers, crates. The generator
   builds each design once around its own origin and exports a model per design: the visible mesh, a collider-only mesh and
   any blink groups, plus a layout file with the design's seats in its own space and a suggested starting spot per copy. The
   rebuild makes a prefab per design and places each suggested spot once, keeping a ledger of what it has placed, so a copy
-  moved, duplicated or deleted by hand stays that way; updating a design updates every copy where it stands, and rebuilding
-  the skeleton never touches them. To move a copy to a changed suggested spot, delete it and its ledger line, then
-  update: the ledger keeps a placed copy from ever being placed again.
+  moved, duplicated or deleted by hand stays that way; updating a design updates every copy where it stands, and the
+  skeleton's generator never touches them. To move a copy, move it in the scene: the ledger keeps a placed copy from
+  ever being placed again.
 - Checks that span both run on the scene as it stands, props included: seat feet, exits and headroom, light probes and the
   teleport guards. The generator's z-fight scan places each prop at its suggested spot, so a cupboard built flush against a
   wall is still caught.

@@ -52,8 +52,9 @@ metadata:
   camera named.
 - `generate_image` needs a fal or OpenRouter key set in the editor's MCP settings; without one, paint with Pillow from a
   generator script instead.
-- A fix lives where its generator reads it (the script, layout or source asset), never only in what the generator
-  wrote: the next hook-up rebuilds from the source and quietly puts the old value back, a regression nobody asked for.
+- A fix goes where the object's owner is: for an object a generator still owns, into the generator's input (its
+  script, layout or source asset), since the next run puts the old value back otherwise; for a hand-owned or handed-over
+  object, into the scene or prefab, committed ([generate-geometry](../generate-geometry/SKILL.md), Who owns an object).
 - A hook-up that rebuilds an object rebuilds what other hook-ups attach to it (the shopkeeper's head carries the
   season's hat), or the attaching hook-up runs on top of it: no result may depend on remembering an order.
 - The Builder window throws "This cannot be used during play mode" from `WorldLinkStamp` when it refreshes its world list
