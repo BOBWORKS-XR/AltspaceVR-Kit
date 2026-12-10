@@ -1,6 +1,6 @@
 ---
 name: share-state-and-sessions
-description: "Use when a world shares more than a simple game: keys only the owner may write, server-run matches, private instances and room info, files a world saves, leaderboards and saves players can't fake (a score server of the world's own), a clock every player agrees on, verifying who hosts, keeping bots out, or limiting how fast each player's requests are served."
+description: "Use when a world shares more than a simple game: keys only the owner may write, server-run matches, private instances and room info, files a world saves, leaderboards and saves players can't fake (a score server of the world's own), play credits with stakes and payouts, secrets the server deals each player, a clock every player agrees on, verifying who hosts, keeping bots out, or limiting how fast each player's requests are served."
 metadata:
   category: "page"
   sdk-checked: "4.0.44"
@@ -98,6 +98,65 @@ Security on every host, the Worker included:
 - Validate and size-cap every input, and count each run id once, so a retry never counts twice.
 - Log no tokens or personal data, and back up the board and save data regularly (the Durable Object's storage, or the
   Node host's `DATA_DIR`).
+
+## Play credits
+
+Credits a page keeps (its own storage, space state, a self-reported board) are whatever a modified page writes, and a
+device reset hands out a fresh balance. A world with stakes and payouts (a wheel, a toss, a table's pot) keeps every
+balance on its score server instead:
+
+- The page uses `creditLedger(scene, { url })` (`altspacevr-kit/features`): `balance()` (the balance, top-ups left or
+  `"off"`, and every game's odds), `topUp()`, `round(game)`, `stake({ game, roundId, pick, amount })` and
+  `settle(game, roundId)`. Rounds are the server's: the table's host calls `round` and puts the `roundId` and
+  `closesAt` in its record; the round takes stakes until `closesAt` (the game's `stakeSeconds`) and settles only after
+  it, so no staker closes a round early and nobody stakes on a round the server never issued. Each player settles
+  their own stake once the window ends. The server takes a stake and pays a settle once per player and round, so a page
+  resends either after a fault and nothing moves twice, a restart included. A round's outcome is drawn once, on the
+  first settle after the window, the same for every player in it.
+- A stake nobody settles within 30 days of its round closing is dropped with its credits, so a page settles every
+  stake it made, on its next visit if it left mid-round. A stake on a pick or outcome the world later takes out of the
+  game is refunded whole.
+- The world lists its games in the template's `src/ledger.ts`, each a stake window and an outcome table (a weight, and
+  what a stake on it pays), which the server draws from with the platform's own random source, so the odds a page shows
+  are the odds played. The server stops on rules that break its checks and names the one.
+- An outcome a page decides can't be settled honestly: a payout the page reports is whatever a modified page says. Put
+  the outcome on the server, as an outcome table or a replayed game, or keep credits out of that game.
+
+Responsible design, which the template keeps in code where it can:
+
+- **Play credits only.** The ledger has no route that buys, sells, sends or cashes out credits (`LEDGER_ROUTES`, which
+  a kit test pins), and none takes a balance from the page. A world built on it adds no purchase, real money,
+  cryptocurrency or wallet, and gives nothing of value for credits.
+- **Odds shown.** Every game's chance and average return come with the balance and with each stake; show them beside
+  the stake, in the player's language ([write-the-page-script](../write-the-page-script/SKILL.md), Words in the
+  player's language).
+- **Top-ups capped.** One is there only below the world's floor, counting credits on unsettled stakes, and only so many
+  in any 24 hours; every balance has a ceiling, so nobody hoards a fortune to show off.
+- **No pressure by default.** No near-miss teasing, no big-win announcements to the whole world, no board ranked by
+  balance (rank wins or skill if anything), and an age and content note on a plaque where the theme is chance, never a
+  pop-up that forces itself on a player.
+- The SDK docs link no platform policy on games of chance; read SideQuest's own terms before publishing one.
+
+## Secrets the server deals
+
+Hidden hands or roles nobody but their holder may see, the table's host included, come from the score server: the
+page uses `serverDeals(scene, { url })`. Each seated page publishes its `account()` (in its seat request or its user
+state); the table's host calls `start(game, roster)`, one roster entry a seat (that seat's account, or null), and puts
+the `dealId` it gets in the table's record. `items(game, dealId, seat, count?)` deals this player's seat from the pile
+the server shuffled for that deal, only to the account the roster names, and answers the same on every ask, more as
+`count` grows; `show(game, dealId)` shows the player's seat at the end, and `shown(game, dealId)` reads every shown
+seat from the server, so no page can fake another's. The world lists its piles in the template's `src/deals.ts`,
+each with `mostDraw`, the most one ask adds past the hand. The limits:
+
+- The server caps how many items an ask draws and a seat holds; which turn may draw is the game's, so the table's
+  rules decide when a seat asks.
+- The roster is only as honest as what the pages publish and the host sends. A page publishing another account's id
+  only leaves its own seat undealt; a host naming its own second account in a player's seat has that player refused
+  with `not-your-seat`, so a page refused its own seat says the deal isn't fair rather than playing it.
+- The rules that read the hands (who won) still run where the world puts them; on a page, a modified page can lie
+  about them, so show every hand at the end and let each page judge from what the server shows.
+- Whoever runs the server can read every deal. A game where the dealing player may know every hand can seal them
+  without a server ([build-a-board-game](../build-a-board-game/SKILL.md), Seats, turns and tables).
 
 ## SDK docs
 

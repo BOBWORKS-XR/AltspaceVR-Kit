@@ -14,9 +14,13 @@ export function seededRandom(seed: number): () => number {
 // fills the words it is given with random bits; the default is the platform's cryptographic source
 export type RandomWords = (words: Uint32Array<ArrayBuffer>) => Uint32Array<ArrayBuffer>;
 
+// a whole number from 0 below `bound`: fairRandomInt where nobody may predict it, a seeded one where every page must agree
+export type RandomBelow = (bound: number) => number;
+
 const cryptoWords: RandomWords = (words) => crypto.getRandomValues(words);
 
-const WORD_RANGE = 2 ** 32;
+// one 32-bit word's range, the largest bound fairRandomInt draws from fairly
+export const WORD_RANGE = 2 ** 32;
 
 // a fair source is turned away less than half the time, so this many draws in a row means it isn't random
 const MOST_DRAWS = 64;
@@ -35,7 +39,7 @@ export function fairRandomInt(bound: number, randomWords: RandomWords = cryptoWo
 }
 
 // Fisher-Yates over a copy; `below` picks fairly by default, or from a seeded generator where every page must shuffle alike.
-export function shuffled<Item>(items: readonly Item[], below: (bound: number) => number = fairRandomInt): Item[] {
+export function shuffled<Item>(items: readonly Item[], below: RandomBelow = fairRandomInt): Item[] {
   const order = [...items];
   for (let last = order.length - 1; last > 0; last--) {
     const swap = below(last + 1);

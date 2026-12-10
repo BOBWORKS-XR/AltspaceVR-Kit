@@ -8,6 +8,22 @@ tag. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 
 ### Added
 
+- Play credits: `creditLedger` in `altspacevr-kit/features` reads the balance and every game's odds, tops up, stakes
+  and settles against the world's score server, which issues each round to the table's host with a stake window,
+  keeps every balance, takes a stake and pays a settle once per player and round, and draws each round's outcome once
+  after its window from the world's own outcome table (`src/ledger.ts`, new `/ledger/*` endpoints on both hosts). Play
+  money only, with no route to buy, send or cash out credits, top-ups capped a day, a ceiling on every balance and the
+  odds shown; `share-state-and-sessions` holds the method and the rules.
+- Hidden hands: `serverDeals` deals each player's seat from a pile the score server shuffles (`src/deals.ts`,
+  `/deal/*`) for a deal the table's host starts with a roster of the seated accounts, so no page learns another's and
+  no seat goes to an account the roster doesn't name; `sealKeys`, `dealSealed`, `openSeat` and `checkShowdown` seal hands a
+  table's host deals to each seat's own key with salted commitments every page checks at showdown, and
+  `Tables.hostChange` keeps an awaited change on the table's host. `build-a-board-game` says which to use and what
+  each can't hide.
+- Words in the player's language: `pageWords` in `altspacevr-kit/ui` says keyed rows from the world's language files
+  with placeholders, plural forms and numbers by `Intl`, in the app's language, the browser's or the fallback, and
+  writes them through the board text fit; `catalogProblems` is the test that every language has every key,
+  placeholder and plural form (`write-the-page-script`).
 - Shows and rides on one shared start: `runShow` in `altspacevr-kit/features` plays a `Timeline` of cues so every page
   and a late joiner see the same moment (the cue under way and the seconds into it, every cue a late timer missed),
   with `timelineMoment`, `cuesBetween` and `timelineStartedAt` in `altspacevr-kit/math`. `make-doors-and-lifts` adds
@@ -28,7 +44,6 @@ tag. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
   (`configure-world-settings`); what world files hold and can't (`share-state-and-sessions`); keeping YouTube playing
   on Quest and what an always-on browser costs (`add-fire-v-player`); page costs worlds paid on Quest, each with its fix
   (`measure-performance`).
-
 - Mounts and controls: `wireMounts` in `altspacevr-kit/features` keeps one rider per mount through the host, gets the
   rider on and off through the mount's own drive graph, frees the mount when its rider gets off, leaves, goes quiet or
   is teleported off, sends a mount left idle back home, and passes the rider's intents to the graph only on change at a
