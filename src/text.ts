@@ -183,4 +183,34 @@ export const TEXT = {
     beatMissed: (reason: string): string =>
       `Snapshot: the other players missed one heartbeat from the host (${reason}); the next one follows shortly.`,
   },
+  sessions: {
+    tooLarge: (kind: string, bytes: number, limit: number): string =>
+      `Session: a ${kind} message of ${bytes} bytes is over the app's ${limit}-byte limit for one message, so it was kept back and the watching pages will ask again. Keep the game's inputs small (a number or a short list).`,
+    sendMissed: (reason: string): string =>
+      `Session: a message to the watching pages didn't go out (${reason}); they notice the gap and ask for what they missed.`,
+    tooLate: (session: string): string =>
+      `Session ${session}: an input arrived for a tick older than any state this page kept, so it asks the player's page for a snapshot.`,
+    diverged: (session: string, tick: number): string =>
+      `Session ${session}: this page's copy differs from the player's at tick ${tick} (a game step that isn't deterministic, or a lost input), so it asks for a snapshot. If this repeats, run the game's determinism test.`,
+    farBehind: (session: string, ticks: number): string =>
+      `Session ${session}: this page is ${ticks} ticks behind the player (a stalled page or a slow device), so it asks for a snapshot rather than replaying them all.`,
+    snapshotUnreadable: (session: string): string =>
+      `Session ${session}: the player's snapshot didn't load (a page on another build of the game), so this page keeps its own copy and asks again.`,
+    snapshotTooLarge: (session: string, parts: number, most: number): string =>
+      `Session ${session}: the game's saved state needs ${parts} one-shot parts, over the ${most} a snapshot may take, so pages joining late can't load it. Keep the game's save small (whole numbers in a flat list).`,
+  },
+  stations: {
+    turnedDown: (want: string, station: number, name: string): string =>
+      `Station ${station}: the host turned down ${name}'s ${want} (the machine is busy, the player holds another one, or the request names a run that has moved on).`,
+    freed: (station: number, name: string): string =>
+      `Station ${station}: the host frees the machine ${name === "" ? "" : `${name} held `}(game over long enough, the player gone, silent or idle).`,
+    submitted: (station: number, run: number): string =>
+      `Station ${station}: run ${run} is over and goes to the world's score server, which replays it to count the score.`,
+    capped: (station: number, run: number, ticks: number): string =>
+      `Station ${station}: run ${run} reached the game's cap of ${ticks} ticks, so it ends where it stands and scores what it has, as the score server's replay does.`,
+    holdsAnother: (station: number, held: number): string =>
+      `Station ${station}: this player already holds machine ${held}, and the host serves one machine a player, so the claim wasn't sent. Leave that machine first.`,
+    unscored: (reason: string): string =>
+      `Station: the world's score server didn't start a run (${reason}), so this one plays from a seed of the page's own and isn't sent for the board.`,
+  },
 } as const;
