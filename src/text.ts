@@ -54,6 +54,24 @@ export const TEXT = {
       `${feature}: no shared state here (Play mode without local multiplayer), so "${path}" changes on this client only.`,
     unavailable: (reason: string, keptLocally: string): string =>
       `Shared state unavailable (${reason}), so ${keptLocally} stay on this client.`,
+    keyRefused: (feature: string, path: string, problem: string): string =>
+      `${feature}: "${path}" is not a key the app accepts (${problem}), so this write is dropped here and on every page, and further writes to it are dropped without another line. Build the part from keyPart(text), which turns text too long for a part into the same short hash on every page, and keep the original in the value.`,
+  },
+  stateKeys: {
+    emptyPart: "a dotted part is empty, from a doubled or trailing dot or an empty name",
+    partTooLong: (part: string, limit: number): string =>
+      `the part "${part}" has ${part.length} characters, over the ${limit} a part may hold`,
+    encodedPartTooLong: (part: string, bytes: number, limit: number): string =>
+      `the part "${part}" holds characters the app encodes and takes ${bytes} UTF-8 bytes, over the ${limit} such a part may hold`,
+    tooManyParts: (count: number, limit: number): string => `the key has ${count} dotted parts, over the ${limit} a key may hold`,
+    unpairedSurrogate: (part: string): string =>
+      `the part "${part}" holds half of a UTF-16 surrogate pair, which the app cannot encode apart from any other half`,
+    keyTooLong: (length: number, limit: number): string =>
+      `the key takes ${length} characters as the app sends it (a part with characters outside A-Z a-z 0-9 _ - @ goes as ':' and the base64url of its UTF-8, a third longer), over the ${limit} a whole key may hold`,
+  },
+  savedChoices: {
+    resetNotCount: (key: string, field: string, value: unknown): string =>
+      `savedChoices "${key}": resetAt.${field} is ${String(value)}, not a whole count. resetAt names the settings version at which saved choices of a field reset, so give it a whole number, one above the highest version used so far (2 for the first reset).`,
   },
   requests: {
     choosingHost: "Requests: the room is still choosing who runs the game; this press goes to them once they're chosen.",
