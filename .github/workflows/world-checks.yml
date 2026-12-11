@@ -29,5 +29,8 @@ jobs:
           cache: npm
           cache-dependency-path: ${{ inputs.page }}/package-lock.json
       - run: npm ci
+      # Bootstrap the ignored skill copies only when neither home has a manifest to verify.
+      - if: hashFiles('.agents/skills/.altspacevr-kit-skills.json', '.claude/skills/.altspacevr-kit-skills.json') == ''
+        run: npx --no -- altspacevr-kit-skills
       - run: npx --no -- altspacevr-kit-skills --check
       - run: npm run check

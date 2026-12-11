@@ -11,6 +11,13 @@ tag. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 - Skill `share-state-and-sessions`: telling each player where they stand from their own XP status (a key's `state` and
   `resetsAt`, the weekly limit), with an example, and the app's toast options for those lines and for nudges.
 
+### Fixed
+
+- `altspacevr-kit-skills --check` verifies both skill homes and the links rewritten to the installed SDK, and
+  distinguishes an incomparable Unity ref from a mismatched release. Fresh world CI checkouts sync before checking.
+- The world's SDK watch marks a pin current only when the registry lists it at the latest tag. It compares names in
+  runtime source text, so a changelog mentioning a removed name no longer hides its disappearance.
+
 ## [0.58.0] - 2026-12-11
 
 ### Changed
