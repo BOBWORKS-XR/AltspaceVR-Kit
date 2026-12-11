@@ -8,8 +8,45 @@ tag. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 
 ### Changed
 
+- The skills sync is `npx --no altspacevr-kit-skills`, run in the world's `page/` (`npx --no -- altspacevr-kit-skills
+  --check` for the check), in every instruction, the sync's own hint and the world checks workflow: `--no` runs only
+  the kit installed there, never a package of that name fetched from the registry.
+- The Node score server listens on `127.0.0.1` alone when `TRUST_PROXY=1`, as only the proxy in front should reach it;
+  `HOST` picks another interface (the Bonto steps set `0.0.0.0`). It reads `X-Forwarded-For` only from a loopback or
+  private address, and `TRUSTED_HOPS` names how many proxies add to it.
+- `sealKeys(storage, world)` takes the world's name and keeps each world's key pair apart on a shared device.
 - Skill `share-state-and-sessions`: XP keys pay nothing until the platform's admins link XP hooks to the world and write
   a rule for each key, said up front with how to check.
+
+### Fixed
+
+- A forged build announcement no longer makes its writer the room's host: the line of hosts orders builds only up to
+  the live script's banner, an announcement newer than it goes last, and a host hands over only to a page announcing
+  the live build. A build newly published to the world still takes the game as before.
+- Forged writes to a host's keys during a host dispute no longer stand on other pages: the host puts back each one, at
+  most once a second a key, the last one included; such writes no longer keep the dispute going, and a dispute ends 30
+  seconds after it began at the latest.
+- A machine record anyone writes no longer locks a run to the wrong player or seed, nor restarts a run under way: a
+  page opens a run's session only from the host's word on `${tag}:host`, sent as it serves the run and every 3 seconds
+  after, or for the player's own page from the record of its own request, and keeps that session through any record
+  naming another player or seed for the run.
+- The score server refuses any method but `POST` and `OPTIONS` before reading a body on both hosts, counts preflights
+  against the address limit, and counts an IPv6 caller by its /64.
+- The score server warns at start of a ledger pick whose stake returns itself or more on average.
+- A playing page answers one sender's asks for missed inputs at most twice a second.
+- A table host clears the near flags of players who left in one write, and each page writes its own flag again
+  whenever the list disagrees with where it stands, so the cleanup neither drops a flag raised meanwhile nor brings back
+  one dropped meanwhile.
+- `isCount` takes only safe integers.
+- The skills sync refuses a skill home or rules folder linked to a folder outside the world.
+- The SDK watch downloads a package only from an `https://` address with a sha512 integrity, stops past 512 MB
+  downloaded or 2 GB unpacked, and leaves out of its issue any file name with characters markdown could read.
+- The secret scan runs with the kit's own gitleaks config, so a pull request's `.gitleaks.toml` can't turn rules off;
+  the SDK watch and world checks workflows check out without keeping the token.
+- `FlickerScan.Scan` clears only the images and report an earlier scan wrote in its folder, never the folder itself.
+- A new world's `.gitignore` covers `.env`, `.env.*`, `.dev.vars*` and `*.pem`; the score server's covers `data/`. Its
+  README enters `NONCE_SECRET` through the host's own secret settings, never a command line, and says what a replay and
+  a board name can't vouch for.
 
 ## [0.57.0] - 2026-12-11
 

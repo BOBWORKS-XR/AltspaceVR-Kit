@@ -179,7 +179,7 @@ export const TEXT = {
     watchOnly: (feature: string, path: string): string =>
       `${feature}: this page only watches, as it can't follow the room's build, so it leaves "${path}" to the room's host. Rejoin the world to play.`,
     restored: (feature: string, path: string): string =>
-      `${feature}: "${path}" was changed by someone other than the host (a broken or modified page, or a second host as a split connection heals), so the host writes its own value back. During a host dispute it restores each key only once; rejoin if the game stays out of sync.`,
+      `${feature}: "${path}" was changed by someone other than the host (a broken or modified page, or a second host as a split connection heals), so the host writes its own value back. During a host dispute it writes each key back at most once a second; rejoin if the game stays out of sync.`,
   },
   ui: {
     radialFull: (label: string, taken: readonly string[], slots: number): string =>
@@ -289,6 +289,8 @@ export const TEXT = {
       `Station ${station}: run ${run} reached the game's cap of ${ticks} ticks, so it ends where it stands and scores what it has, as the score server's replay does.`,
     holdsAnother: (station: number, held: number): string =>
       `Station ${station}: this player already holds machine ${held}, and the host serves one machine a player, so the claim wasn't sent. Leave that machine first.`,
+    unannounced: (station: number, code: string): string =>
+      `Station ${station}: the host's word on the machine's run didn't go out (${code}), so pages that missed it wait for the next, a few seconds on.`,
     unscored: (reason: string): string =>
       `Station: the world's score server didn't start a run (${reason}), so this one plays from a seed of the page's own and isn't sent for the board.`,
   },

@@ -98,6 +98,11 @@ export async function wireTables<State, Action>(
     return [...(locals[table]?.near ?? [])].filter((uid) => present.has(uid)).sort();
   };
 
+  // one leaf, so a flag written meanwhile by someone else survives; an empty object is how space state drops a key
+  const writeNearFlag = (table: number, uid: string, near: boolean): void => {
+    void store.write(`${pathOf(table)}.near.${uid}`, near ? true : {}, FEATURE);
+  };
+
   const fromPredecessor = (table: number, value: unknown): boolean => {
     if (Date.now() - locals[table]!.hosting.heldSince() > PREDECESSOR_WRITE_MS) return false;
     const record = readTableRecord(value, options.seats, options.game.readState);
@@ -149,7 +154,11 @@ export async function wireTables<State, Action>(
       hosting.candidatesChanged();
     });
     store.watch(nearPath, (value) => {
-      locals[table]!.near = readNear(value);
+      const local = locals[table]!;
+      local.near = readNear(value);
+      const me = world.me();
+      // the host's cleanup rewrites the whole list, so a flag raised or dropped as it ran comes back wrong and goes again
+      if (me && !world.watchOnly && local.near.has(me) !== local.nearHere) writeNearFlag(table, me, local.nearHere);
       hosting.candidatesChanged();
     });
     hosting.candidatesChanged();
@@ -223,20 +232,15 @@ export async function wireTables<State, Action>(
     return turns.timeUp(record);
   };
 
-  // one leaf a leaver, so a flag written meanwhile by someone else survives; an empty object is how space state drops a key
-  const forgetNear = (table: number, uid: string): void => {
-    void store.write(`${pathOf(table)}.near.${uid}`, {}, FEATURE);
-  };
-
+  // one write however many leavers, as anyone can write a flag for a made-up player
   const pruneNear = (table: number, now: number): void => {
     // the room list fills in over the first moments, so a player not in it yet may well be near
     if (now - loadedAt < ROOM_SETTLE_MS) return;
-    const { near } = locals[table]!;
+    const local = locals[table]!;
     const present = world.room();
-    for (const uid of [...near].filter((kept) => !present.has(kept))) {
-      near.delete(uid);
-      forgetNear(table, uid);
-    }
+    if ([...local.near].every((uid) => present.has(uid))) return;
+    local.near = new Set([...local.near].filter((uid) => present.has(uid)));
+    void store.write(`${pathOf(table)}.near`, Object.fromEntries([...local.near].map((uid) => [uid, true])), FEATURE);
   };
 
   const host = (table: number, now: number): void => {
@@ -258,8 +262,7 @@ export async function wireTables<State, Action>(
     const nearHere = options.near?.(table) ?? false;
     if (!me || world.watchOnly || nearHere === local.nearHere) return;
     local.nearHere = nearHere;
-    if (nearHere) void store.write(`${pathOf(table)}.near.${me}`, true, FEATURE);
-    else forgetNear(table, me);
+    writeNearFlag(table, me, nearHere);
   };
 
   let tickedAt = Date.now();

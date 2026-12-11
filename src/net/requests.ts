@@ -17,6 +17,8 @@ export interface RequestChannel<Request> {
   read(message: Record<string, unknown>): Request | null;
   // whether the state the request asks for has appeared, so it needs sending no more
   answered(request: Request): boolean;
+  // a press leaving the queue, answered or not: its state appeared, the host turned it down, or it is too old to send
+  dropped?(request: Request): void;
 }
 
 export interface RequestPacing {
@@ -37,7 +39,7 @@ export const REQUESTS_PER_SECOND = 8;
 const IN_FLIGHT_MS = 1000;
 const HOST_CHECK_MS = 500;
 // a press this old is past sending again, whoever runs the game by then
-const KEPT_MS = 30_000;
+export const PRESS_KEPT_MS = 30_000;
 const SECOND_MS = 1000;
 
 interface Pressed<Request> {
@@ -150,6 +152,11 @@ export function wireRequests<Request extends object>(
     entry.resends = 0;
     deliver(entry, host);
   };
+  const letGo = (keep: (entry: Pressed<Request>) => boolean): void => {
+    const dropped = pressed.filter((entry) => !keep(entry));
+    pressed = pressed.filter(keep);
+    for (const entry of dropped) channel.dropped?.(entry.request);
+  };
   const handleHere = (request: Request): void => {
     const me = game.me();
     if (me && handler) handler(request, me, null);
@@ -173,21 +180,20 @@ export function wireRequests<Request extends object>(
       sentAt: 0,
       resends: 0,
     };
-    pressed = [...pressed.filter((kept) => now - kept.pressedAt < KEPT_MS), entry];
+    letGo((kept) => now - kept.pressedAt < PRESS_KEPT_MS);
+    pressed = [...pressed, entry];
     if (game.host === null) console.warn(TEXT.requests.choosingHost);
     else deliverPaced(entry, game.host, now);
   };
   // a new host gets the presses made since a little before the old one was last heard, never ones it long since turned down
   const followHostChange = (): void => {
     const before = lastHeard - IN_FLIGHT_MS;
-    pressed = pressed.filter((entry) => entry.sentTo === null || entry.pressedAt >= before);
+    letGo((entry) => entry.sentTo === null || entry.pressedAt >= before);
     for (const entry of pressed) entry.sentTo = null;
   };
   setInterval(() => {
     const now = Date.now();
-    pressed = game.watchOnly
-      ? []
-      : pressed.filter((entry) => now - entry.pressedAt < KEPT_MS && !channel.answered(entry.request));
+    letGo((entry) => !game.watchOnly && now - entry.pressedAt < PRESS_KEPT_MS && !channel.answered(entry.request));
     const host = game.host;
     if (host !== askedHost) {
       askedHost = host;
@@ -196,7 +202,7 @@ export function wireRequests<Request extends object>(
     if (host === null) return;
     if (game.isHost()) {
       for (const entry of pressed) handleHere(entry.request);
-      pressed = [];
+      letGo(() => false);
       return;
     }
     for (const entry of pressed) {
