@@ -13,6 +13,7 @@ const kitSkills = fs
   .filter((entry) => entry.isDirectory())
   .map((entry) => entry.name);
 const HOMES = [".agents/skills", ".claude/skills"];
+const kitVersion = JSON.parse(fs.readFileSync(path.join(kitRoot, "package.json"), "utf8")).version;
 const worlds: string[] = [];
 
 function world(files: Record<string, string> = {}): string {
@@ -41,11 +42,94 @@ function sync(root: string, preload: string[] = []): { status: number | null; st
   return { status: run.status, stderr: run.stderr };
 }
 
+function check(root: string) {
+  return spawnSync(process.execPath, [script, "--check", "--to", root], { encoding: "utf8" });
+}
+
 afterEach(() => {
   for (const root of worlds.splice(0)) fs.rmSync(root, { recursive: true, force: true });
 });
 
 describe("syncing the kit's skills into a world", () => {
+  it("checks both installed homes and their owned skill contents without modifying the world", () => {
+    const root = world();
+    assert.equal(check(root).status, 1);
+    assert.equal(sync(root).status, 0);
+    assert.equal(check(root).status, 0);
+    const entry = path.join(root, HOMES[1]!, kitSkills[0]!, "SKILL.md");
+    fs.writeFileSync(entry, "stale skill");
+    const before = snapshot(root);
+    assert.equal(check(root).status, 1);
+    assert.deepEqual(snapshot(root), before);
+    fs.unlinkSync(entry);
+    assert.equal(check(root).status, 1);
+    assert.equal(sync(root).status, 0);
+    fs.unlinkSync(path.join(root, HOMES[1]!, ".altspacevr-kit-skills.json"));
+    assert.equal(check(root).status, 1);
+  });
+
+  it("rejects a matching skill home linked outside the world in check mode", () => {
+    const root = world();
+    assert.equal(sync(root).status, 0);
+    const home = path.join(root, ".claude/skills");
+    const outside = path.join(world(), "skills");
+    fs.renameSync(home, outside);
+    fs.symlinkSync(outside, home, "junction");
+    const result = check(root);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /outside the world/);
+  });
+
+  it("compares only the Kit dependency and distinguishes an incomparable ref from a mismatched release", () => {
+    const root = world({ "Packages/manifest.json": "{}" });
+    assert.equal(sync(root).status, 0);
+    const ref = "https://example.org/kit/AltspaceVR-Kit.git?path=/unity#v";
+    const checkRef = (value: string) => {
+      fs.writeFileSync(
+        path.join(root, "Packages/manifest.json"),
+        JSON.stringify({
+          dependencies: { "com.example.other": ref + kitVersion, "com.altspacevr-kit.creator-tools": value },
+        }),
+      );
+      return check(root);
+    };
+    assert.equal(checkRef(ref + kitVersion).status, 0);
+    const stale = checkRef(ref + "0.0.1");
+    assert.equal(stale.status, 1);
+    assert.match(stale.stderr, /pinned at v0\.0\.1/);
+    const branch = checkRef(ref + kitVersion + "-preview");
+    assert.equal(branch.status, 1);
+    assert.match(branch.stderr, /not a kit release tag/);
+    assert.doesNotMatch(branch.stderr, /pinned at v/);
+  });
+
+  it("names the found Unity ref and the release-tag form it expects", () => {
+    const root = world({ "Packages/manifest.json": "{}" });
+    assert.equal(sync(root).status, 0);
+    const expected = `https://github.com/<account>/AltspaceVR-Kit.git?path=/unity#v${kitVersion}`;
+    for (const ref of ["file:../../AltspaceVR-Kit/unity", "https://example.org/kit/AltspaceVR-Kit.git?path=/unity#main"]) {
+      fs.writeFileSync(
+        path.join(root, "Packages/manifest.json"),
+        JSON.stringify({ dependencies: { "com.altspacevr-kit.creator-tools": ref } }),
+      );
+      const result = check(root);
+      assert.equal(result.status, 1);
+      assert.ok(result.stderr.includes(`"${ref}"`), result.stderr);
+      assert.ok(result.stderr.includes(expected), result.stderr);
+      assert.match(result.stderr, /local file: ref is for kit development only/);
+    }
+  });
+
+  it("reports a malformed package manifest by name instead of crashing", () => {
+    const root = world({ "Packages/manifest.json": '{ "dependencies": { , } }' });
+    for (const result of [check(root), sync(root)]) {
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /manifest\.json is not valid JSON/);
+      assert.match(result.stderr, /git checkout -- Packages\/manifest\.json/);
+      assert.doesNotMatch(result.stderr, /at JSON\.parse/);
+    }
+  });
+
   it("copies every skill into each home with its manifest and ignore file", () => {
     const root = world();
     assert.equal(sync(root).status, 0);
@@ -174,12 +258,24 @@ describe("syncing the kit's skills into a world", () => {
       [`Library/PackageCache/${sdk}@bbbb/package.json`]: JSON.stringify({ version: "4.0.1" }),
       [`Library/PackageCache/${sdk}@bbbb/Docs/index.md`]: "old\n",
       [`Library/PackageCache/${sdk}@aaaa/package.json`]: JSON.stringify({ version: "4.0.44" }),
-      [`Library/PackageCache/${sdk}@aaaa/Docs/index.md`]: "pinned\n",
+      [`Library/PackageCache/${sdk}@aaaa/Docs/getting-started/installation.md`]: "pinned\n",
     });
     assert.equal(sync(root).status, 0);
 
-    const skills = kitSkills.map((name) => fs.readFileSync(path.join(root, ".claude/skills", name, "SKILL.md"), "utf8"));
-    assert.ok(skills.some((text) => text.includes(`${sdk}@aaaa/Docs/`)));
-    assert.ok(skills.every((text) => !text.includes(`${sdk}@bbbb`)));
+    for (const home of HOMES) {
+      const file = path.join(root, home, "start-a-world", "SKILL.md");
+      const skill = fs.readFileSync(file, "utf8");
+      const link = /\[installation\]\(([^)]+)\)/.exec(skill)?.[1];
+      assert.ok(link);
+      assert.equal(fs.readFileSync(path.resolve(path.dirname(file), link), "utf8"), "pinned\n");
+      assert.ok(!skill.includes(`${sdk}@bbbb`));
+    }
+    const verified = check(root);
+    assert.equal(verified.status, 0, verified.stderr);
+    const file = path.join(root, HOMES[0]!, "start-a-world", "SKILL.md");
+    fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace(`${sdk}@aaaa`, `${sdk}@bbbb`));
+    const stale = check(root);
+    assert.equal(stale.status, 1);
+    assert.match(stale.stderr, /\.agents\/skills\/start-a-world\/SKILL\.md/);
   });
 });

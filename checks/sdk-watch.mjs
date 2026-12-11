@@ -193,11 +193,11 @@ const containsName = (text, name) => new RegExp(`(?<![\\w-])${name.replace(/[.*+
 
 const contractText = (files) =>
   [...files]
-    .filter(([name]) => !name.startsWith("Docs/"))
+    .filter(([name]) => name.startsWith("Runtime/"))
     .map(([, text]) => text)
     .join("\n");
 
-// A name the pinned SDK has and the newer one lacks breaks the contract; one neither has can't be checked from the package.
+// Only names matched in the pinned runtime sources have a baseline for comparison.
 export function contract(usage, pinned, newer) {
   const [before, after] = [contractText(pinned), contractText(newer)];
   const broken = [];
@@ -227,16 +227,18 @@ export function workaroundsDue(workarounds, today) {
 
 export function report({ pinned, latest, broken, unchecked, diff, touched }) {
   const lines = [`# ${PACKAGE} ${latest} is out (this world pins ${pinned})`, ""];
-  lines.push("## API contract", "");
-  if (broken.length === 0) lines.push("Every SDK name the kit and the world use that the pinned SDK has, the newer one has too.");
+  lines.push(
+    "## SDK name scan",
+    "",
+    "This compares names in runtime source text, not signatures or behaviour. Unity scenes, prefabs and graphs are not scanned.",
+    "",
+  );
+  if (broken.length === 0) lines.push("No previously matched name disappeared from the scanned runtime sources.");
   else {
-    lines.push(`**${broken.length} name(s) the kit or the world use are gone from ${latest}:**`, "");
+    lines.push(`**${broken.length} previously matched name(s) not found in the scanned ${latest} runtime sources:**`, "");
     for (const { name, where } of broken) lines.push(`- \`${name}\`, used in ${where.join(", ")}`);
   }
-  lines.push(
-    "",
-    `Not checkable from the package (no trace in either version's script or runtime C#): ${unchecked.map((name) => `\`${name}\``).join(", ") || "none"}.`,
-  );
+  lines.push("", `No match in the pinned runtime sources: ${unchecked.map((name) => `\`${name}\``).join(", ") || "none"}.`);
   lines.push("", "## Docs", "");
   for (const [label, pages] of [
     ["Added", diff.added],
@@ -284,13 +286,20 @@ async function main() {
   const latest = latestOf(packument);
   const output = (status) =>
     process.env.GITHUB_OUTPUT && fs.appendFileSync(process.env.GITHUB_OUTPUT, `status=${status}\nlatest=${latest}\n`);
-  if (!isNewer(latest, pinned)) {
+  const fix = "pin a version the registry lists in Packages/manifest.json, or pass --pinned with one.";
+  const beforeDist = distOf(packument, pinned, fix);
+  const afterDist = distOf(packument, latest, fix);
+  if (latest === pinned) {
     output("current");
     console.log(`SDK watch: ${PACKAGE} ${pinned} is the newest on ${registry}.`);
     return 0;
   }
-  const fix = "pin a version the registry lists in Packages/manifest.json, or pass --pinned with one.";
-  const [before, after] = await Promise.all([pinned, latest].map((version) => downloadPackage(distOf(packument, version, fix))));
+  if (!isNewer(latest, pinned)) {
+    console.log(`::warning::SDK watch: pin ${pinned} differs from the registry's latest tag ${latest}; not marked current.`);
+    output("different");
+    return 0;
+  }
+  const [before, after] = await Promise.all([beforeDist, afterDist].map(downloadPackage));
   const kitRoot = options.kit;
   const usage = usageOf(kitRoot, options.scan);
   const { broken, unchecked } = contract(usage, before, after);

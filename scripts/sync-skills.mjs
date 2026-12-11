@@ -14,7 +14,7 @@ const RULES_HOME = ".agents/altspacevr-kit";
 const SDK_DOCS_BASE = "https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/";
 const SDK_DOCS_LOCAL = "Library/PackageCache/com.sidequest.creator-sdk@*/Docs";
 const SDK_PACKAGE = JSON.parse(readFileSync(path.join(kitRoot, "checks", "sdk-source.json"), "utf8")).package;
-const UNITY_PIN = /AltspaceVR-Kit\.git\?path=\/unity#v(\d+\.\d+\.\d+)/i;
+const UNITY_PIN = /AltspaceVR-Kit\.git\?path=\/unity#v(\d+\.\d+\.\d+)$/i;
 // a manifest entry is deleted from its skill home, so it may only name a folder directly inside it
 const SKILL_FOLDER = /^[\w-]+$/;
 const IGNORE_START = "# altspacevr-kit-skills: the kit's copies, rewritten on every sync";
@@ -55,17 +55,31 @@ function syncedManifest(home) {
 }
 
 // the world's installed SDK has its docs on disk; a skill pointing there reads the SDK the world runs, not the newest
-function pointAtInstalledDocs(skillFile, docsRoot) {
-  const text = readFileSync(skillFile, "utf8");
+function withInstalledDocs(text, skillFile, docsRoot) {
+  if (!docsRoot) return text;
   const local = path.relative(path.dirname(skillFile), docsRoot).split(path.sep).join("/");
-  writeFileSync(skillFile, text.split(SDK_DOCS_BASE).join(`${local}/`));
+  return text.split(SDK_DOCS_BASE).join(`${local}/`);
+}
+
+function packageManifest(root) {
+  const file = path.join(root, "Packages", "manifest.json");
+  if (!existsSync(file)) return null;
+  try {
+    return JSON.parse(readFileSync(file, "utf8"));
+  } catch (error) {
+    console.error(
+      `${file} is not valid JSON (${error.message}), so the kit could not read the world's package pins. ` +
+        "Fix the JSON there (a trailing comma or a missing quote is the usual cause) " +
+        "or restore it with git checkout -- Packages/manifest.json, then run again.",
+    );
+    process.exit(1);
+  }
 }
 
 // Unity's cache can hold several SDK versions; only the pinned one's docs describe the SDK the world runs.
-function installedDocs(root) {
-  const manifest = path.join(root, "Packages", "manifest.json");
-  if (!existsSync(manifest)) return null;
-  const pinned = JSON.parse(readFileSync(manifest, "utf8")).dependencies?.[SDK_PACKAGE];
+function installedDocs(root, manifest) {
+  if (!manifest) return null;
+  const pinned = manifest.dependencies?.[SDK_PACKAGE];
   const versionOf = (docs) => {
     const packageFile = path.join(docs, "..", "package.json");
     return existsSync(packageFile) ? JSON.parse(readFileSync(packageFile, "utf8")).version : null;
@@ -115,7 +129,10 @@ function syncInto(home, names, version, docsRoot) {
   for (const name of previous.skills) rmSync(path.join(home, name), { recursive: true, force: true });
   for (const name of names) {
     cpSync(path.join(kitSkills, name), path.join(home, name), { recursive: true });
-    if (docsRoot) pointAtInstalledDocs(path.join(home, name, "SKILL.md"), docsRoot);
+    if (docsRoot) {
+      const file = path.join(home, name, "SKILL.md");
+      writeFileSync(file, withInstalledDocs(readFileSync(file, "utf8"), file, docsRoot));
+    }
   }
   record(home, version, names, either);
 }
@@ -128,14 +145,49 @@ function syncRules(root) {
   writeFileSync(path.join(home, ".gitignore"), "*\n");
 }
 
-function checkInstall(root, version) {
-  const synced = path.join(root, SKILL_HOMES[0], MANIFEST);
-  const skills = existsSync(synced) ? JSON.parse(readFileSync(synced, "utf8")).kit : null;
-  const manifest = path.join(root, "Packages", "manifest.json");
-  const unity = existsSync(manifest) ? (UNITY_PIN.exec(readFileSync(manifest, "utf8"))?.[1] ?? null) : null;
+function checkHome(root, home, version, names, docsRoot) {
+  const folder = path.join(root, home);
+  if (existsSync(folder) && leavesWorld(root, folder)) return `${home} links outside the world`;
+  const file = path.join(folder, MANIFEST);
+  if (!existsSync(file)) return `${home} is not synced`;
+  if (leavesWorld(root, file)) return `${home}'s skill manifest links outside the world`;
+  let recorded;
+  try {
+    recorded = JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    return `${home} has an unreadable skill manifest`;
+  }
+  if (recorded?.kit !== version) return `${home} is not synced to ${version}`;
+  if (
+    !Array.isArray(recorded.skills) ||
+    recorded.skills.length !== names.length ||
+    !names.every((name) => recorded.skills.includes(name))
+  )
+    return `${home} has an incomplete skill manifest`;
+  for (const name of names) {
+    const installed = path.join(folder, name, "SKILL.md");
+    if (leavesWorld(root, installed)) return `${home}/${name}/SKILL.md links outside the world`;
+    const source = readFileSync(path.join(kitSkills, name, "SKILL.md"), "utf8");
+    if (!existsSync(installed) || readFileSync(installed, "utf8") !== withInstalledDocs(source, installed, docsRoot))
+      return `${home}/${name}/SKILL.md is missing or differs from the kit`;
+  }
+  return null;
+}
+
+function checkInstall(root, version, names) {
+  const manifest = packageManifest(root);
+  const docsRoot = installedDocs(root, manifest);
+  const homes = SKILL_HOMES.map((home) => checkHome(root, home, version, names, docsRoot)).filter(Boolean);
+  const ref = manifest?.dependencies?.["com.altspacevr-kit.creator-tools"];
+  const unity = typeof ref === "string" ? UNITY_PIN.exec(ref)?.[1] : undefined;
   const skew = [
-    skills !== null && skills !== version && `the synced skills are from ${skills}; run npx --no altspacevr-kit-skills in page/`,
-    unity !== null && unity !== version && `the Unity package is pinned at v${unity}; set Packages/manifest.json to #v${version}`,
+    homes.length && `${homes.join("; ")}; review any local edits, then run npx --no -- altspacevr-kit-skills in page/`,
+    ref !== undefined &&
+      !unity &&
+      `the Unity package ref is ${JSON.stringify(ref)}, not a kit release tag; set Packages/manifest.json to ` +
+        `https://github.com/<account>/AltspaceVR-Kit.git?path=/unity#v${version} (a local file: ref is for kit ` +
+        "development only and fails this check on purpose)",
+    unity && unity !== version && `the Unity package is pinned at v${unity}; set Packages/manifest.json to #v${version}`,
   ].filter(Boolean);
   if (skew.length === 0) {
     console.log(`AltspaceVR-Kit ${version}: page, skills${unity ? " and Unity package" : ""} agree.`);
@@ -151,9 +203,9 @@ const names = readdirSync(kitSkills, { withFileTypes: true })
   .sort();
 const { version } = JSON.parse(readFileSync(path.join(kitRoot, "package.json"), "utf8"));
 const root = worldRoot();
-if (process.argv.includes("--check")) checkInstall(root, version);
+if (process.argv.includes("--check")) checkInstall(root, version, names);
 else {
-  const docsRoot = installedDocs(root);
+  const docsRoot = installedDocs(root, packageManifest(root));
   const homes = SKILL_HOMES.map((home) => path.join(root, home));
   const linkedOut = [...homes, path.join(root, RULES_HOME)].filter((home) => leavesWorld(root, home));
   for (const home of linkedOut) {

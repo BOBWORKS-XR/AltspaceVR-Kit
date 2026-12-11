@@ -110,6 +110,36 @@ const PINNED = {
 };
 
 describe("the SDK watch", () => {
+  it("does not mistake a changelog mention for a runtime API", () => {
+    const usage = new Map([["ShowToast", ["world.js"]]]);
+    const before = new Map([["Runtime/Resources/injection.js", "ShowToast() {}"]]);
+    const after = new Map([["CHANGELOG.md", "Removed ShowToast"]]);
+    assert.deepEqual(contract(usage, before, after).broken, [{ name: "ShowToast", where: ["world.js"] }]);
+    assert.deepEqual(docsDiff(before, after).added, ["CHANGELOG.md"]);
+  });
+
+  it("does not mark an unlisted pin above latest as current", () => {
+    const { status, stderr, outputs, report } = watch("4.0.99", { "4.0.45": zlib.gzipSync(tar(PINNED)) });
+    assert.equal(status, 1);
+    assert.match(stderr, /has no com\.sidequest\.creator-sdk 4\.0\.99/);
+    assert.equal(outputs, "");
+    assert.equal(report, null);
+  });
+
+  it("marks the listed latest pin current without downloading a tarball or writing a report", () => {
+    const { status, outputs, report } = watch("4.0.45", { "4.0.45": null });
+    assert.equal(status, 0);
+    assert.equal(outputs, "status=current\nlatest=4.0.45\n");
+    assert.equal(report, null);
+  });
+
+  it("leaves the issue alone when a listed pin is ahead of the latest tag", () => {
+    const { status, outputs, report } = watch("4.0.46", { "4.0.46": null, "4.0.45": null });
+    assert.equal(status, 0);
+    assert.equal(outputs, "status=different\nlatest=4.0.45\n");
+    assert.equal(report, null);
+  });
+
   it("reads the pinned version and the registry the world's manifest names, and knows a newer one", () => {
     const manifest = {
       scopedRegistries: [{ url: "https://registry.example/", scopes: ["com.sidequest.creator-sdk"] }],
@@ -174,10 +204,11 @@ describe("the SDK watch", () => {
   it("reports a newer SDK and only then tells the workflow there is one", () => {
     const { status, outputs, report } = watch("4.0.1", {
       "4.0.1": zlib.gzipSync(tar(PINNED)),
-      "4.0.2": zlib.gzipSync(tar(PINNED)),
+      "4.0.2": zlib.gzipSync(tar({ ...PINNED, "Runtime/Scripts/New.cs": "public void ShowToast() {}" })),
     });
     assert.equal(status, 0);
     assert.match(report ?? "", /4\.0\.2 is out/);
+    assert.match(report ?? "", /No match in the pinned runtime sources: .*`ShowToast`/);
     assert.match(outputs, /status=newer/);
   });
 

@@ -29,5 +29,6 @@ jobs:
           cache: npm
           cache-dependency-path: ${{ inputs.page }}/package-lock.json
       - run: npm ci
+      - run: npx --no -- altspacevr-kit-skills
       - run: npx --no -- altspacevr-kit-skills --check
       - run: npm run check
