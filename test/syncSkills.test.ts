@@ -99,8 +99,35 @@ describe("syncing the kit's skills into a world", () => {
     assert.match(stale.stderr, /pinned at v0\.0\.1/);
     const branch = checkRef(ref + kitVersion + "-preview");
     assert.equal(branch.status, 1);
-    assert.match(branch.stderr, /not pinned to a comparable kit release tag/);
+    assert.match(branch.stderr, /not a kit release tag/);
     assert.doesNotMatch(branch.stderr, /pinned at v/);
+  });
+
+  it("names the found Unity ref and the release-tag form it expects", () => {
+    const root = world({ "Packages/manifest.json": "{}" });
+    assert.equal(sync(root).status, 0);
+    const expected = `https://github.com/<account>/AltspaceVR-Kit.git?path=/unity#v${kitVersion}`;
+    for (const ref of ["file:../../AltspaceVR-Kit/unity", "https://example.org/kit/AltspaceVR-Kit.git?path=/unity#main"]) {
+      fs.writeFileSync(
+        path.join(root, "Packages/manifest.json"),
+        JSON.stringify({ dependencies: { "com.altspacevr-kit.creator-tools": ref } }),
+      );
+      const result = check(root);
+      assert.equal(result.status, 1);
+      assert.ok(result.stderr.includes(`"${ref}"`), result.stderr);
+      assert.ok(result.stderr.includes(expected), result.stderr);
+      assert.match(result.stderr, /local file: ref is for kit development only/);
+    }
+  });
+
+  it("reports a malformed package manifest by name instead of crashing", () => {
+    const root = world({ "Packages/manifest.json": '{ "dependencies": { , } }' });
+    for (const result of [check(root), sync(root)]) {
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /manifest\.json is not valid JSON/);
+      assert.match(result.stderr, /git checkout -- Packages\/manifest\.json/);
+      assert.doesNotMatch(result.stderr, /at JSON\.parse/);
+    }
   });
 
   it("copies every skill into each home with its manifest and ignore file", () => {

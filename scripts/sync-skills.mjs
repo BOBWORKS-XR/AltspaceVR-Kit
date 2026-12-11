@@ -61,11 +61,25 @@ function withInstalledDocs(text, skillFile, docsRoot) {
   return text.split(SDK_DOCS_BASE).join(`${local}/`);
 }
 
+function packageManifest(root) {
+  const file = path.join(root, "Packages", "manifest.json");
+  if (!existsSync(file)) return null;
+  try {
+    return JSON.parse(readFileSync(file, "utf8"));
+  } catch (error) {
+    console.error(
+      `${file} is not valid JSON (${error.message}), so the kit could not read the world's package pins. ` +
+        "Fix the JSON there (a trailing comma or a missing quote is the usual cause) " +
+        "or restore it with git checkout -- Packages/manifest.json, then run again.",
+    );
+    process.exit(1);
+  }
+}
+
 // Unity's cache can hold several SDK versions; only the pinned one's docs describe the SDK the world runs.
-function installedDocs(root) {
-  const manifest = path.join(root, "Packages", "manifest.json");
-  if (!existsSync(manifest)) return null;
-  const pinned = JSON.parse(readFileSync(manifest, "utf8")).dependencies?.[SDK_PACKAGE];
+function installedDocs(root, manifest) {
+  if (!manifest) return null;
+  const pinned = manifest.dependencies?.[SDK_PACKAGE];
   const versionOf = (docs) => {
     const packageFile = path.join(docs, "..", "package.json");
     return existsSync(packageFile) ? JSON.parse(readFileSync(packageFile, "utf8")).version : null;
@@ -161,16 +175,18 @@ function checkHome(root, home, version, names, docsRoot) {
 }
 
 function checkInstall(root, version, names) {
-  const docsRoot = installedDocs(root);
+  const manifest = packageManifest(root);
+  const docsRoot = installedDocs(root, manifest);
   const homes = SKILL_HOMES.map((home) => checkHome(root, home, version, names, docsRoot)).filter(Boolean);
-  const manifest = path.join(root, "Packages", "manifest.json");
-  const ref = existsSync(manifest)
-    ? JSON.parse(readFileSync(manifest, "utf8")).dependencies?.["com.altspacevr-kit.creator-tools"]
-    : undefined;
+  const ref = manifest?.dependencies?.["com.altspacevr-kit.creator-tools"];
   const unity = typeof ref === "string" ? UNITY_PIN.exec(ref)?.[1] : undefined;
   const skew = [
     homes.length && `${homes.join("; ")}; review any local edits, then run npx --no -- altspacevr-kit-skills in page/`,
-    ref !== undefined && !unity && "the Unity package is not pinned to a comparable kit release tag",
+    ref !== undefined &&
+      !unity &&
+      `the Unity package ref is ${JSON.stringify(ref)}, not a kit release tag; set Packages/manifest.json to ` +
+        `https://github.com/<account>/AltspaceVR-Kit.git?path=/unity#v${version} (a local file: ref is for kit ` +
+        "development only and fails this check on purpose)",
     unity && unity !== version && `the Unity package is pinned at v${unity}; set Packages/manifest.json to #v${version}`,
   ].filter(Boolean);
   if (skew.length === 0) {
@@ -189,7 +205,7 @@ const { version } = JSON.parse(readFileSync(path.join(kitRoot, "package.json"), 
 const root = worldRoot();
 if (process.argv.includes("--check")) checkInstall(root, version, names);
 else {
-  const docsRoot = installedDocs(root);
+  const docsRoot = installedDocs(root, packageManifest(root));
   const homes = SKILL_HOMES.map((home) => path.join(root, home));
   const linkedOut = [...homes, path.join(root, RULES_HOME)].filter((home) => leavesWorld(root, home));
   for (const home of linkedOut) {
