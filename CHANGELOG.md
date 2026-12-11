@@ -6,6 +6,11 @@ tag. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 
 ## [Unreleased]
 
+### Added
+
+- Inspect a selected object's Script Machines from `Tools/AltspaceVR-Kit/Inspect Selected Script Graphs`. See every
+  machine's connection counts first, then page through its nodes, ports and connections without editing the graph.
+
 ### Changed
 
 - **Breaking:** `altspacevr-kit-skills --check` accepts only a kit release tag as the world's Unity package ref
