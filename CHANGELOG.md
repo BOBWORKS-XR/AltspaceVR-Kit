@@ -8,6 +8,21 @@ tag. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 
 ### Added
 
+- SDK types from 4.0.45: `Scene.ShowToast` (optional, as older apps lack it), `SetBlockLeftThumbstickClick` and
+  `SetBlockRightThumbstickClick`, `SetSomeSettings`, `SetWorldBuilding`, world state (`WorldStateGet`, `WorldStateSet`,
+  `WorldStateDelete`, `worldStateJson`, the `world-state` event) and the `object-removed` event; capability `toasts`.
+- `npm run check:sdk-shape` holds `src/sdk/bs.ts`, the capabilities' members and `checks/sdk-assumptions.json` (the
+  documented values the kit relies on, each with the words its page states it in) against the SDK version the skills
+  are checked against: members, parameter counts, static or not, Promises the script shows, events and their detail
+  fields, enum names and values against the enums page. CI runs it, and the daily SDK report lists, for a newer SDK,
+  the declared names it dropped, every shape change, each disagreement and what only a run in the app can prove.
+- Skills: world state and XP rewards (`share-state-and-sessions`), the Stereo shader for 3D pictures and screens
+  (`build-for-each-device`), a video's failure reason for its fallback (`add-fire-v-player`), graphs and the page
+  calling each other (`write-the-page-script`, `test-in-play-mode`), Udon events mapped by what starts them
+  (`port-udon-behaviour`), baked light and the over-limits card for inventory objects (`build-inventory-objects`),
+  `SetSomeSettings` and developer tools for everyone (`configure-world-settings`), the glossary and graphs-first
+  creators (`onboard-a-new-creator`).
+
 - `wireEnvironment` in `altspacevr-kit/features`: a world's look as named presets over a base (fog, ambient, the sun,
   global shader floats and colours, the sky, particles, fade seconds) and one-shot effects, switched through the host
   and kept in one record, so a late joiner lands on the blend everyone sees and a quick second switch turns round from
@@ -18,8 +33,19 @@ tag. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
   stops. The page and the graph share one payload layout, held by a test.
 - Skill `switch-the-world-look`: presets, the record, who may switch, the graph, and what a look reaches and costs.
 
+### Changed
+
+- Skills checked against SDK 4.0.45.
+- `watchJoins` shows the app's own toast through `scene.ShowToast` where the app has it; `message`, the scene graph's
+  Return ID, is now optional and used only by an app without it.
+- A mount whose controls a rebinding puts on a stick click blocks the app's running or seat recentring on that stick
+  while ridden.
+
 ### Fixed
 
+- `GameObject.SetRotation`, `SetLocalPosition`, `SetLocalRotation`, `SetLocalScale` and `WatchTransform` are declared
+  to return the Promise the SDK returns, and `AddClass` sits on each widget the SDK defines it on.
+- The SDK watch's name list now includes members `bs.ts` declares optional (`ShowToast?`).
 - The space-state store drops a leaf whose key passes through `__proto__`, `prototype` or `constructor`, so state a
   player writes can no longer reach every object's prototype on every page; the store's key check refuses those parts
   and `keyPart` hashes them.
