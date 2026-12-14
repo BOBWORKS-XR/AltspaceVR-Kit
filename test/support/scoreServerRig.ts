@@ -10,7 +10,7 @@ import { EXAMPLE_SAVES } from "./exampleSaves.ts";
 import { signatureVerifier } from "../../template/score-server/src/roleKeys.ts";
 
 export const WORLD_ID = "4242";
-export const ORIGIN = "https://lantern-garden.example";
+export const ORIGIN = "https://world.example";
 export const NONCE_SECRET = "a-test-secret-of-at-least-32-characters";
 const KEY_ID = "test-key";
 
