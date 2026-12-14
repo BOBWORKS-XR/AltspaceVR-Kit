@@ -14,6 +14,13 @@ tag. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 
 ### Changed
 
+- Skills checked against SDK 4.0.46. Its lit BS/Mobile shaders read baked lightmaps, so `build-for-each-device` lets
+  light-mapped scenery take either shader family, and `switch-the-world-look` keeps Coat Lit for scenery that takes the
+  coat or the night tint, which BS/Mobile scenery never does. `build-a-low-poly-landscape` sways trees with the SDK's
+  built-in wind, `generate-geometry` scrolls liquid bubbles with its Scroll Speed, `build-inventory-objects` links
+  objects that find and read each other by a link tag, `configure-world-settings` drops portals from the page-ignored
+  settings and says altvr.app's custom avatar switches decide once a world's settings are saved there, and
+  `design-for-comfort-and-access` leaves the new world-wide teleport speed to each player.
 - Skill `drive-unity-with-mcp` keeps the editor responsive: checks only read, one call at a time with recovery after a timeout, long work as resumable time-sliced jobs or mesh jobs off the main thread, bounded asset-write batches, and a copy of `Editor.log` before any restart.
 - Skills `find-visual-glitches`, `test-in-play-mode`, `measure-performance` and `generate-geometry` point their checks and long generators at that method.
 - Skill `start-a-world` gives the measured BS Object Id fallback again (about 5,000 per scene on SDK 4.0.37) for when the SDK's docs state no number.
