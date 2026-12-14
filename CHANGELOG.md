@@ -6,6 +6,21 @@ tag. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 
 ## [Unreleased]
 
+### Added
+
+- `formatBigNumber` in `altspacevr-kit/math` formats any large number at three significant figures
+  with short-scale names from `k` through `Dc` (decillion), then scientific notation (`1.23e45`). It reads numbers,
+  BigInts and whole-number strings, carries rounding into the next name (999,950 reads `1.00M`), and takes a `style`
+  (`long` spells the name out, `1.23 quadrillion`; `short`; `scientific`), a world's own short and long scale names
+  and a decimal separator for other languages. `fitBigNumber` in `altspacevr-kit/ui` picks the longest style whose
+  board row fits, falling back from long to short to scientific as the board narrows. The `write-the-page-script`
+  skill and `docs/page-package.md` say how to use it beside `pageWords`.
+
+### Changed
+
+- Page boards shorten long numbers through `formatBigNumber`, at 3 significant figures and with scale names past
+  millions (`1.25M`, `1.25B` where `1.3M` and `1250M` were). `compactNumber` keeps its output.
+
 ## [0.60.0] - 2026-12-14
 
 ### Fixed
