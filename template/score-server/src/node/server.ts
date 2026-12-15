@@ -3,28 +3,31 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { sqlAccess } from "../core/accessStore.ts";
 import { addressKey } from "../core/addresses.ts";
 import { sqlDeals } from "../core/dealStore.ts";
 import { type KeeperSetup, refusalResponse, scoreKeeper } from "../core/keeper.ts";
 import { sqlLedger } from "../core/ledgerStore.ts";
 import { nonceBook } from "../core/nonces.ts";
 import { refuse } from "../core/refusals.ts";
+import { type BucketLimits, bucketLimiter } from "../core/rateLimit.ts";
 import { MOST_BODY_BYTES } from "../core/requests.ts";
 import { type SqlDatabase, sqlSpentNonces, sqlStore } from "../core/store.ts";
-import { type BucketLimits, addressLimiter } from "./addressLimit.ts";
 
 export interface NodeLimits extends BucketLimits {
   // the most a request may take to arrive whole, so a slow body can't hold a connection open
   requestTimeoutMs: number;
 }
 
-export const NODE_LIMITS: NodeLimits = { burst: 60, perSecond: 2, mostAddresses: 10_000, requestTimeoutMs: 15_000 };
+export const NODE_LIMITS: NodeLimits = { burst: 60, perSecond: 2, mostCallers: 10_000, requestTimeoutMs: 15_000 };
 const MOST_HEADERS_MS = 10_000;
 // Node checks those timeouts on this interval, 30 s by default, which would let a slow body outstay its limit
 const TIMEOUT_CHECKS_PER_LIMIT = 3;
 
 export interface NodeServerOptions
-  extends Pick<KeeperSetup, "worldId" | "worldOrigin" | "games" | "ledger" | "deals" | "saves" | "verifySignature" | "randomBelow" | "now"> {
+  extends Pick<KeeperSetup, 
+    "worldId" | "worldOrigin" | "games" | "ledger" | "deals" | "saves" | "access" | "accessAdminSecret" | "verifySignature" | "randomBelow" | "now" | "playerLimits"
+  > {
   // a folder that outlives a restart; the runs, boards and saves live in one SQLite file there
   dataDir: string;
   port: number;
@@ -108,15 +111,15 @@ async function send(response: Response, outgoing: ServerResponse): Promise<void>
   outgoing.end(Buffer.from(await response.arrayBuffer()));
 }
 
-// Runs, boards, saves, credits, deals and spent nonces go to disk, so a sleeping app wakes with them and takes no token twice.
+// Runs, boards, saves, credits, deals, access lists and spent nonces go to disk, so a sleeping app wakes with them and takes no token twice.
 export async function startServer(options: NodeServerOptions): Promise<RunningServer> {
   mkdirSync(options.dataDir, { recursive: true });
   const database = new DatabaseSync(path.join(options.dataDir, "scores.sqlite"));
   const sql = fileSql(database);
   const nonces = nonceBook(options.nonceSecret, sqlSpentNonces(sql));
-  const handle = scoreKeeper({ ...options, store: sqlStore(sql), ledgerStore: sqlLedger(sql), dealStore: sqlDeals(sql), nonces });
+  const handle = scoreKeeper({ ...options, store: sqlStore(sql), ledgerStore: sqlLedger(sql), dealStore: sqlDeals(sql), accessStore: sqlAccess(sql), nonces });
   const limits = { ...NODE_LIMITS, ...options.limits };
-  const allow = addressLimiter(limits);
+  const allow = bucketLimiter(limits);
   const trustedHops = options.trustProxy ? (options.trustedHops ?? 1) : 0;
   const respond = async (incoming: IncomingMessage): Promise<Response> => {
     const forwarded = incoming.headers["x-forwarded-for"];

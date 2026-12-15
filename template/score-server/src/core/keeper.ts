@@ -1,4 +1,7 @@
-import { placeOnBoard, rankOf } from "./board.ts";
+import { type AccessLists, accessProblem } from "./access.ts";
+import { accessRoutes } from "./accessRoutes.ts";
+import type { AccessStore } from "./accessStore.ts";
+import { placeOnBoard, rankOf, shownRows } from "./board.ts";
 import { identify } from "./claims.ts";
 import { dealRoutes } from "./dealRoutes.ts";
 import { type DealDefinition, dealsProblem } from "./deals.ts";
@@ -8,6 +11,7 @@ import { ledgerRoutes } from "./ledgerRoutes.ts";
 import type { LedgerStore } from "./ledgerStore.ts";
 import { NONCE_LIFE_MS, type NonceBook, RUN_LIFE_MS, randomHex } from "./nonces.ts";
 import { fairRandomInt, type RandomBelow } from "../kit/math/random.ts";
+import { type BucketLimits, bucketLimiter } from "./rateLimit.ts";
 import { isRefused, REFUSALS, type Refused, refuse } from "./refusals.ts";
 import {
   MOST_BODY_BYTES,
@@ -19,9 +23,9 @@ import {
   readSigned,
 } from "./requests.ts";
 import { type Answer, definedAs, type Identify, type Route } from "./route.ts";
-import { countedBefore, countRun, emptyRecord, type GameDefinition, rankedScore, startedRun } from "./runs.ts";
+import { countedBefore, countRun, emptyRecord, type GameDefinition, gamesProblem, rankedScore, startedRun } from "./runs.ts";
 import { saveBoards } from "./saveBoards.ts";
-import { refusedSave, type SaveDefinitions, savesProblem } from "./saves.ts";
+import { refusedSave, type SaveDefinitions, savedBoardShown, savesProblem } from "./saves.ts";
 import type { ScoreStore } from "./store.ts";
 
 export interface KeeperSetup {
@@ -38,8 +42,14 @@ export interface KeeperSetup {
   dealStore: DealStore;
   // the world's save slots the server checks, and the boards their saves feed (src/world/saves.ts)
   saves: SaveDefinitions;
+  // the world's access lists (src/world/access.ts), where places added by the admin route are kept, and the secret it takes
+  access?: AccessLists;
+  accessStore: AccessStore;
+  accessAdminSecret?: string;
   nonces: NonceBook;
   verifySignature(token: string): Promise<unknown>;
+  // how fast one player is served on every route that takes a token, whatever addresses they send from
+  playerLimits?: BucketLimits;
   now?(): number;
   randomBelow?: RandomBelow;
   // a fresh id nobody can guess, for a round or a deal the server issues
@@ -53,9 +63,16 @@ const ISSUED_ID_BYTES = 16;
 // each slot holds up to SAVE_CAP_BYTES, so the slots a player may fill bound what one account can store
 export const MOST_SAVE_SLOTS = 16;
 
-// What's wrong with the world's own ledger, deals or saves, for a host to stop on rather than serve them.
-export const rulesProblem = (setup: Pick<KeeperSetup, "ledger" | "deals" | "saves">): string | null =>
-  ledgerRulesProblem(setup.ledger) ?? dealsProblem(setup.deals) ?? savesProblem(setup.saves);
+// a page sends one token request per save, board read or access check, so a player at play stays well inside this
+export const PLAYER_LIMITS: BucketLimits = { burst: 30, perSecond: 1, mostCallers: 10_000 };
+
+// What's wrong with the world's own games, ledger, deals, saves or access lists, for a host to stop on rather than serve them.
+export const rulesProblem = (setup: Pick<KeeperSetup, "games" | "ledger" | "deals" | "saves" | "access">): string | null =>
+  gamesProblem(setup.games) ??
+  ledgerRulesProblem(setup.ledger) ??
+  dealsProblem(setup.deals) ??
+  savesProblem(setup.saves) ??
+  accessProblem(setup.access ?? {});
 
 function routes(setup: KeeperSetup): Record<string, Route> {
   const { games, store, nonces } = setup;
@@ -63,13 +80,17 @@ function routes(setup: KeeperSetup): Record<string, Route> {
   const randomBelow = setup.randomBelow ?? fairRandomInt;
   const newId = setup.newId ?? ((): string => randomHex(ISSUED_ID_BYTES));
   const boardsFromSaves = saveBoards(setup.saves, store, now);
-  const who: Identify = (token) =>
-    identify(token, {
+  const allowPlayer = bucketLimiter(setup.playerLimits ?? PLAYER_LIMITS);
+  const who: Identify = async (token) => {
+    const identity = await identify(token, {
       worldId: setup.worldId,
       verifySignature: setup.verifySignature,
       spendNonce: async (nonce) => (await nonces.spend(nonce, now(), NONCE_LIFE_MS)) !== null,
       nowSeconds: () => Math.floor(now() / 1000),
     });
+    if (isRefused(identity)) return identity;
+    return allowPlayer(identity.player, now()) ? identity : refuse("player-rate-limited");
+  };
   return {
     "/nonce": async () => ({ ...(await nonces.issue(now())) }),
     // the player's own account id, for a table's host to name in a deal's roster
@@ -120,7 +141,7 @@ function routes(setup: KeeperSetup): Record<string, Route> {
       if (isRefused(identity)) return identity;
       const board = store.board(request.game);
       const record = store.record(request.game, identity.player);
-      const rows = board.slice(0, request.limit).map((entry, index) => ({
+      const rows = board.slice(0, shownRows(definition.shown, request.limit)).map((entry, index) => ({
         rank: index + 1,
         name: entry.name,
         score: entry.score,
@@ -159,11 +180,13 @@ function routes(setup: KeeperSetup): Record<string, Route> {
       if (isRefused(request)) return request;
       const top = boardsFromSaves.top(request.board);
       if (!top) return refuse("unknown-game");
-      const rows = top.entries.slice(0, request.limit).map((entry, index) => ({ rank: index + 1, name: entry.name, score: entry.score }));
+      const shown = shownRows(savedBoardShown(setup.saves, request.board), request.limit);
+      const rows = top.entries.slice(0, shown).map((entry, index) => ({ rank: index + 1, name: entry.name, score: entry.score }));
       return { rows, refreshedAt: top.refreshedAt };
     },
     ...ledgerRoutes({ rules: setup.ledger, store: setup.ledgerStore, randomBelow, newId, now }, who),
     ...dealRoutes({ deals: setup.deals, store: setup.dealStore, randomBelow, newId, now }, who),
+    ...accessRoutes({ lists: setup.access ?? {}, store: setup.accessStore, adminSecret: setup.accessAdminSecret, now }, who),
   };
 }
 
@@ -221,7 +244,7 @@ export function scoreKeeper(setup: KeeperSetup): (request: Request) => Promise<R
     if (request.method !== "POST" || !route) return reply(refuse("no-such-route"));
     try {
       const body = await readBody(request);
-      return reply(body.read ? await route(body.body) : body.refusal);
+      return reply(body.read ? await route(body.body, request.headers) : body.refusal);
     } catch (error) {
       console.error(error);
       return reply(refuse("server-fault"));

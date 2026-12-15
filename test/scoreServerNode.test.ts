@@ -12,7 +12,7 @@ import { DROP_AND_MERGE_RULES, GAMES as TEMPLATE_GAMES } from "../template/score
 import { LEDGER } from "../template/score-server/src/ledger.ts";
 import { SAVES } from "../template/score-server/src/world/saves.ts";
 import { addressKey } from "../template/score-server/src/core/addresses.ts";
-import { addressLimiter } from "../template/score-server/src/node/addressLimit.ts";
+import { type BucketLimits, bucketLimiter } from "../template/score-server/src/core/rateLimit.ts";
 import {
   callerAddress,
   hopsWarning,
@@ -40,6 +40,7 @@ const GAMES: Record<string, GameDefinition> = {
   // scored by the server alone: one point per input that names the run's seed
   stack: { bounds: BOUNDS, ranking: "best", replay: (seed, inputs) => inputs.filter((input) => input === seed).length },
   sprint: { bounds: BOUNDS, ranking: "total" },
+  podium: { bounds: BOUNDS, ranking: "best", shown: 2 },
   "drop-and-merge": TEMPLATE_GAMES["drop-and-merge"]!,
   tight: {
     bounds: { maxScorePerRun: 1, maxRunsPerMinute: 2, maxGainPerDay: 1 },
@@ -56,7 +57,7 @@ describe("the Node score server, over real HTTP", () => {
   let signer: Awaited<ReturnType<typeof localSigner>>;
   let server: RunningServer;
 
-  const start = async (limits: Partial<NodeLimits> = { burst: 10_000 }): Promise<RunningServer> =>
+  const start = async (limits: Partial<NodeLimits> = { burst: 10_000 }, playerLimits?: BucketLimits): Promise<RunningServer> =>
     startServer({
       worldId: WORLD_ID,
       worldOrigin: ORIGIN,
@@ -69,6 +70,7 @@ describe("the Node score server, over real HTTP", () => {
       port: 0,
       nonceSecret: NONCE_SECRET,
       limits,
+      playerLimits,
     });
   const post = (route: string, body: Body, at: RunningServer = server): Promise<Posted> => postTo(at, route, body);
   const nonce = async (): Promise<string> => String((await post("/nonce", {})).body.nonce);
@@ -103,6 +105,21 @@ describe("the Node score server, over real HTTP", () => {
     assert.equal(answer.origin, ORIGIN);
     const board = await post("/board", { token: await tokenFor("account-ben"), game: "stack" });
     assert.deepEqual(board.body, { rows: [{ rank: 1, name: "Anna", score: 4, mine: false }], mine: { rank: null, score: null } });
+  });
+
+  it("answers no more of a board than its game shows, whatever limit a caller asks, and the caller's own place past it", async () => {
+    for (const [place, subject] of ["account-first", "account-second", "account-third"].entries()) {
+      const run = { token: await tokenFor(subject), game: "podium", runId: `podium-${place}`, score: 10 - place, name: subject };
+      assert.equal((await post("/run", run)).status, 200);
+    }
+    const board = await post("/board", { token: await tokenFor("account-third"), game: "podium", limit: 100 });
+    assert.deepEqual(board.body, {
+      rows: [
+        { rank: 1, name: "account-first", score: 10, mine: false },
+        { rank: 2, name: "account-second", score: 9, mine: false },
+      ],
+      mine: { rank: 3, score: 8 },
+    });
   });
 
   it("replays a drop-and-merge run with its own copy of the kit's code to the score the page's game made", async () => {
@@ -277,6 +294,25 @@ describe("the Node score server, over real HTTP", () => {
     }
   });
 
+  it("turns away a player past their burst on every route that takes a token, while another player is still served", async () => {
+    const limited = await start({ burst: 10_000 }, { burst: 2, perSecond: 0.001, mostCallers: 100 });
+    try {
+      const ask = async (subject: string, route: string, body: Body = {}): Promise<Posted> =>
+        post(
+          route,
+          { ...body, token: await signer.sign(subject, String((await post("/nonce", {}, limited)).body.nonce)) },
+          limited,
+        );
+      assert.equal((await ask("account-busy", "/account")).status, 200);
+      assert.equal((await ask("account-busy", "/ledger/balance")).status, 200);
+      const refused = await ask("account-busy", "/access");
+      assert.deepEqual([refused.status, refused.body.refused], [429, "player-rate-limited"]);
+      assert.equal((await ask("account-calm", "/access")).status, 200);
+    } finally {
+      await limited.close();
+    }
+  });
+
   it("refuses a method it never serves before reading the body, and counts a preflight against the limit", async () => {
     const limited = await start({ burst: 2, perSecond: 0.001 });
     try {
@@ -309,7 +345,7 @@ describe("the Node score server, over real HTTP", () => {
 
 describe("the Node host's address limit", () => {
   it("serves a burst, refills over time, and forgets the address heard from longest ago past its cap", () => {
-    const allow = addressLimiter({ burst: 2, perSecond: 1, mostAddresses: 1 });
+    const allow = bucketLimiter({ burst: 2, perSecond: 1, mostCallers: 1 });
     assert.deepEqual([allow("a", 0), allow("a", 0), allow("a", 0)], [true, true, false]);
     assert.equal(allow("a", 1_000), true);
     assert.equal(allow("a", 1_000), false);

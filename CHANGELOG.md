@@ -8,11 +8,25 @@ tag. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 
 ### Added
 
+- Gate a VIP area, supporters-only content or a paid perk on the score server's verified answer. The template's
+  `src/world/access.ts` names the world's lists (accounts, and the owner or moderators by role); `/access` answers
+  for the role token's player alone; `/access/admin` adds and removes accounts with the host's `ACCESS_ADMIN_SECRET`,
+  with an optional `until` when a place lapses and an `eventId` so a webhook delivered twice applies once.
+  `scoreServer` gains `hasAccess(list)` and `accessLists()`, `wireVisibility` takes `who: { access: "<list>" }`, and
+  `wireAccess` keeps it in step with the server. `share-state-and-sessions` says how far a page's gate holds.
 - Inspect a selected object's Script Machines from `Tools/AltspaceVR-Kit/Inspect Selected Script Graphs`. See every
   machine's connection counts first, then page through its nodes, ports and connections without editing the graph.
 
 ### Changed
 
+- Score server: a board answers at most its `shown` rows, whatever `limit` a caller asks: a game's `shown` in
+  `src/games.ts`, a save board's in its slot's `shown` in `src/world/saves.ts` (1 to 100, all 100 when left out). The
+  template's example games show 10.
+- Score server: every route that takes a token limits the token's player (`PLAYER_LIMITS` in `src/core/keeper.ts`), on
+  top of each host's per-address limit, and answers `player-rate-limited` past it.
+- Score server: a role token's `nbf` is checked on every host with a minute's clock skew.
+- `share-state-and-sessions` says the server decides how much a board shows, takes per-player data from the token
+  alone, needs the secret on admin routes and leaks nothing in errors.
 - `write-the-page-script` says to raise an SDK call the kit's types lack as an issue or pull request on the kit,
   rather than patching the kit in `node_modules` or redeclaring its types in a world.
 

@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it, mock } from "node:test";
-import { type VisibilityOptions, type VisibilityRule, wireGrants, wireVisibility } from "../src/features/index.ts";
+import {
+  type AccessListsAnswer,
+  type ServerAnswer,
+  type VisibilityOptions,
+  type VisibilityRule,
+  wireAccess,
+  wireGrants,
+  wireVisibility,
+} from "../src/features/index.ts";
 import { TEXT } from "../src/text.ts";
 
 const sdkScene = class {
@@ -383,7 +391,7 @@ describe("visibility by who and where", () => {
       fakeWorld(() => rules, { playMode: "visible" } as unknown as VisibilityOptions),
       new Error(
         TEXT.visibility.badOptions([
-          TEXT.visibility.problems.badWho("panel", "owners"),
+          TEXT.visibility.problems.badWho("panel", '"owners"'),
           TEXT.visibility.problems.badWhere("panel", "lobby"),
           TEXT.visibility.problems.sameName("panel"),
           TEXT.visibility.problems.noPlaces("panel"),
@@ -392,6 +400,171 @@ describe("visibility by who and where", () => {
         ]),
       ),
     );
+  });
+
+  it("shows an access rule only while the server's answer holds the local player on its list, owner or not", async () => {
+    const grip = { layers: [] as boolean[] };
+    const accessRules = (objects: ReturnType<typeof fakeObjects>): VisibilityRule[] => [
+      { name: "vipDoor", object: objects.eventStage as unknown as BS.GameObject, who: { access: "vip" } },
+      { name: "vipGrip", apply: (allowed) => void grip.layers.push(allowed), who: { access: "vip" } },
+    ];
+    const owner = await fakeWorld(accessRules);
+    await owner.reply({ ok: true, ...OWNER("public") });
+    assert.equal(owner.objects.eventStage.active, false, "the owner too waits for the server's answer");
+    owner.visibility.setAccess(["supporters"]);
+    await settle();
+    assert.equal(owner.objects.eventStage.active, false, "another list shows nothing");
+    owner.visibility.setAccess(["supporters", "vip"]);
+    await settle();
+    assert.deepEqual([owner.objects.eventStage.active, grip.layers.at(-1)], [true, true]);
+    owner.visibility.setAccess([]);
+    await settle();
+    assert.deepEqual([owner.objects.eventStage.active, grip.layers.at(-1)], [false, false], "a lapsed place hides it again");
+  });
+
+  // a wireAccess on a scene whose server answers each ask with the next of answers
+  function accessRig(answers: ServerAnswer<AccessListsAnswer>[], everyMs: number) {
+    const server = { accessLists: async () => answers.shift() ?? { ok: true as const, value: { lists: {}, now: 0 } } };
+    const handlers = new Set<(event: CustomEvent<BS.UserData>) => void>();
+    const scene = {
+      On: (_event: string, handler: (event: CustomEvent<BS.UserData>) => void) => handlers.add(handler),
+      Off: (_event: string, handler: (event: CustomEvent<BS.UserData>) => void) => handlers.delete(handler),
+    } as unknown as BS.Scene;
+    const lists: (readonly string[])[] = [];
+    const join = async (isLocal: boolean): Promise<void> => {
+      for (const handler of handlers) handler({ detail: { isLocal } } as CustomEvent<BS.UserData>);
+      await settle();
+    };
+    const wiring = wireAccess(scene, server, { setAccess: (names) => lists.push(names) }, { everyMs });
+    return { handlers, lists, join, wiring };
+  }
+
+  // performance.now, which mock.timers leaves on the real clock, moved only by the returned advance
+  function monotonicClock(): (ms: number) => void {
+    let elapsed = 0;
+    mock.method(performance, "now", () => elapsed);
+    return (ms) => {
+      elapsed += ms;
+    };
+  }
+
+  it("applies the newest answer when asks overlap because each takes longer than the interval", async () => {
+    const release: (() => void)[] = [];
+    const server = {
+      accessLists: () =>
+        new Promise<ServerAnswer<AccessListsAnswer>>((resolve) => {
+          release.push(() => resolve({ ok: true, value: { lists: { vip: { until: null } }, now: 0 } }));
+        }),
+    };
+    const scene = { On: () => undefined, Off: () => undefined } as unknown as BS.Scene;
+    const lists: (readonly string[])[] = [];
+    mock.timers.enable({ apis: ["setInterval"] });
+    const wiring = wireAccess(scene, server, { setAccess: (names) => lists.push(names) }, { everyMs: 10 });
+    // each answer lands only after the next ask has gone out
+    for (let round = 0; round < 3; round += 1) {
+      mock.timers.tick(10);
+      release.shift()?.();
+      await settle();
+    }
+    assert.deepEqual(lists.at(-1), ["vip"]);
+    wiring.dispose();
+    mock.timers.reset();
+  });
+
+  it("passes the lists the server answers to setAccess now, on the local player's join and on its interval, until disposed", async () => {
+    mock.timers.enable({ apis: ["setInterval"] });
+    const answers: ServerAnswer<AccessListsAnswer>[] = [
+      { ok: true, value: { lists: { vip: { until: null } }, now: 0 } },
+      { ok: false, reason: "unreachable", message: "down" },
+      { ok: true, value: { lists: {}, now: 0 } },
+      { ok: true, value: { lists: { vip: { until: null } }, now: 0 } },
+    ];
+    const { handlers, lists, join, wiring } = accessRig(answers, 1_000);
+    await settle();
+    assert.deepEqual(lists, [["vip"]]);
+    await join(false);
+    assert.equal(answers.length, 3, "another player joining asks nothing");
+    await join(true);
+    assert.deepEqual(lists, [["vip"]], "a failed ask leaves an untimed place standing");
+    mock.timers.tick(1_000);
+    await settle();
+    assert.deepEqual(lists.at(-1), []);
+    wiring.dispose();
+    mock.timers.tick(5_000);
+    await join(true);
+    assert.equal(answers.length, 1, "nothing is asked once disposed");
+    assert.equal(handlers.size, 0);
+    mock.timers.reset();
+  });
+
+  it("closes a timed place at its until by the server's clock while the server can't renew it", async () => {
+    mock.timers.enable({ apis: ["setInterval", "setTimeout", "Date"], now: 1_000 });
+    const serverNow = 50_000;
+    const answers: ServerAnswer<AccessListsAnswer>[] = [
+      { ok: true, value: { lists: { vip: { until: null }, members: { until: serverNow + 500 } }, now: serverNow } },
+      { ok: false, reason: "unreachable", message: "down" },
+      { ok: false, reason: "unreachable", message: "down" },
+    ];
+    const advance = monotonicClock();
+    const pass = (ms: number): void => {
+      advance(ms);
+      mock.timers.tick(ms);
+    };
+    const { lists, join, wiring } = accessRig(answers, 60_000);
+    await settle();
+    assert.deepEqual(lists, [["vip", "members"]]);
+    pass(400);
+    await join(true);
+    assert.deepEqual(lists.at(-1), ["vip", "members"], "the place holds until its time");
+    pass(100);
+    await settle();
+    assert.deepEqual(lists.at(-1), ["vip"], "the lapsed place closes though the device clock is far behind the server's");
+    await join(true);
+    assert.deepEqual(lists.at(-1), ["vip"], "a failed ask never reopens it");
+    wiring.dispose();
+    mock.timers.reset();
+    mock.restoreAll();
+  });
+
+  it("closes a timed place at its until though the device clock is set back meanwhile", async () => {
+    mock.timers.enable({ apis: ["setInterval", "setTimeout"] });
+    const advance = monotonicClock();
+    const deviceNow = mock.method(Date, "now", () => 1_000);
+    const serverNow = 50_000;
+    const { lists, wiring } = accessRig(
+      [{ ok: true, value: { lists: { members: { until: serverNow + 500 } }, now: serverNow } }],
+      60_000,
+    );
+    await settle();
+    assert.deepEqual(lists, [["members"]]);
+    deviceNow.mock.mockImplementation(() => 1_000 + 500 - 60 * 60_000);
+    advance(500);
+    mock.timers.tick(500);
+    await settle();
+    assert.deepEqual(lists.at(-1), [], "an hour taken off the device clock keeps the place open no longer");
+    wiring.dispose();
+    mock.timers.reset();
+    mock.restoreAll();
+  });
+
+  it("counts the time a slow answer takes against a timed place, so the place is closed on arrival", async () => {
+    mock.timers.enable({ apis: ["setInterval", "setTimeout"] });
+    const advance = monotonicClock();
+    const serverNow = 50_000;
+    const scene = { On: () => {}, Off: () => {} } as unknown as BS.Scene;
+    const lists: (readonly string[])[] = [];
+    const server = {
+      accessLists: async (): Promise<ServerAnswer<AccessListsAnswer>> => {
+        advance(100);
+        return { ok: true, value: { lists: { members: { until: serverNow + 50 } }, now: serverNow } };
+      },
+    };
+    const wiring = wireAccess(scene, server, { setAccess: (names) => lists.push(names) }, { everyMs: 60_000 });
+    await settle();
+    assert.deepEqual(lists, [[]], "the server's now was already 100 ms old, past the place's until");
+    wiring.dispose();
+    mock.timers.reset();
+    mock.restoreAll();
   });
 
   it("warns once for a path the scene doesn't hold", async () => {
