@@ -11,6 +11,15 @@ tag. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 - Inspect a selected object's Script Machines from `Tools/AltspaceVR-Kit/Inspect Selected Script Graphs`. See every
   machine's connection counts first, then page through its nodes, ports and connections without editing the graph.
 
+## [0.64.1] - 2026-12-15
+
+### Fixed
+
+- `BS.SyncedObject` is an interface carrying every member the SDK 4.0.46 script and docs give it: `TakeOwnership`,
+  `DoIOwn` and its settings (`syncPosition`, `syncRotation`, `takeOwnershipOnCollision`, `takeOwnershipOnGrab`,
+  `kinematicIfNotOwned`, `resetAfterSeconds`, `takeOwnershipOnProximity`), so a world's own `SyncedObject`
+  declaration merges into it instead of losing its members.
+
 ## [0.64.0] - 2026-12-15
 
 ### Added
