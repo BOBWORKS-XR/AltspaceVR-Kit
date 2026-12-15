@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Security.Cryptography;
 using System.Text;
 using Newtonsoft.Json;
 using Unity.VisualScripting;
@@ -16,6 +17,7 @@ namespace AltspaceVRKit
         const int BodyLimit = 6800;
         static GameObject inspected;
         static int currentPage;
+        static string reportDigest;
 
         [MenuItem(Menu + "Inspect Selected Script Graphs")]
         static void InspectSelection() => Show(0);
@@ -29,17 +31,29 @@ namespace AltspaceVRKit
         static void Show(int direction)
         {
             var target = Selection.objects.Length == 1 ? Selection.activeGameObject : null;
-            int requested = target != inspected || direction == 0 ? 1 : Math.Max(1, currentPage + direction);
-            int index = 0;
-            string page = null;
-            // Re-read the current selection. Never retain a live graph iterator between menu clicks.
-            foreach (var text in ReadPages(target))
+            bool navigating = direction != 0 && target && target == inspected;
+            int requested = navigating ? Math.Max(1, currentPage + direction) : 1;
+            int count = 0;
+            string first = null, page = null;
+            string digest;
+            // Identical overviews can hide reordered wiring. Fingerprint all pages, retaining only two.
+            using (var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256))
             {
-                page = text;
-                if (++index == requested) break;
+                foreach (var text in ReadPages(target))
+                {
+                    if (++count == 1) first = text;
+                    if (count <= requested) page = text;
+                    var bytes = Encoding.UTF8.GetBytes(text);
+                    hash.AppendData(BitConverter.GetBytes(bytes.Length));
+                    hash.AppendData(bytes);
+                }
+                digest = Convert.ToBase64String(hash.GetHashAndReset());
             }
+            bool changed = navigating && digest != reportDigest;
             inspected = target;
-            currentPage = index;
+            reportDigest = digest;
+            currentPage = changed ? 1 : Math.Min(requested, count);
+            if (changed && count > 1) page = first + "\nReport changed. Paging restarted at the overview.";
             Debug.Log(page);
         }
 

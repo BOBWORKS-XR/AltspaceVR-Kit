@@ -14,4 +14,7 @@ For paging, run `GraphInspectionProbe.SeedLarge` once after `Seed`, then `GraphI
 and `GraphInspectionProbe.CheckManyMachines` in fresh batch Editors with the same project and flags.
 The first creates a separate scene copy with a 203-unit embedded graph and a second, shared graph.
 The checks cover complete, bounded detail pages and a machine overview that itself spans multiple pages.
+`CheckManyMachines` also changes the machine order on an unsaved object while keeping its overview identical,
+then removes a machine. Next and Previous must restart at the current overview after each change and
+advance to the correct remaining wiring on the next click.
 Run `GraphInspectionProbe.CheckDenseConnections` to verify every endpoint when both the control and value connection lists span pages.

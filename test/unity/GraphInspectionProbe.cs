@@ -179,6 +179,36 @@ public static class GraphInspectionProbe
             Require(observed.Contains("Object \"Other selected object\""), "Navigation retained the previous selection.");
             Selection.objects = new UnityEngine.Object[] { target, other };
             Click("Script Graph Pages/Next Page", "Select one GameObject");
+
+            var pair = new GameObject("Paging changes");
+            ScriptMachine AppendMachine()
+            {
+                var graph = new FlowGraph();
+                graph.units.Add(new Unity.VisualScripting.Start());
+                var machine = pair.AddComponent<ScriptMachine>();
+                machine.nest.SwitchToEmbed(graph);
+                return machine;
+            }
+            var first = AppendMachine();
+            var second = AppendMachine();
+            Selection.activeGameObject = pair;
+            Click("Inspect Selected Script Graphs", "Page 1 | Overview");
+            var original = observed;
+
+            // Shift the second machine into first place without changing the unsaved overview.
+            UnityEngine.Object.DestroyImmediate(first);
+            var third = AppendMachine();
+            Require(SelectedGraphInspector.Describe(pair) == original, "Expected identical overviews after replacement.");
+            Click("Script Graph Pages/Next Page", "Page 1 | Overview");
+            Click("Script Graph Pages/Next Page", "Page 2 | Machine 1 details");
+            Require(observed.Contains($"Unit {second.nest.graph.units.Single().guid} "), "Wrong machine after restart.");
+            Click("Script Graph Pages/Next Page", "Page 3 | Machine 2 details");
+
+            UnityEngine.Object.DestroyImmediate(second);
+            Click("Script Graph Pages/Previous Page", "Page 1 | Overview");
+            Require(observed.Contains("1 Script Machine(s)"), "Stale overview after removal.");
+            Click("Script Graph Pages/Next Page", "Page 2 | Machine 1 details");
+            Require(observed.Contains($"Unit {third.nest.graph.units.Single().guid} "), "Wrong remaining machine.");
         }
         finally { Application.logMessageReceived -= capture; }
         Debug.Log("KIT_WIDE_OVERVIEW_PASSED " + overviews.Length);
