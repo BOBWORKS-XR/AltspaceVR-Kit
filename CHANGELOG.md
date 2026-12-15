@@ -25,6 +25,25 @@ tag. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
   `watchControls` of the page's own.
 - `Mounts#onRidingChange` hears this page's player get on and off a mount, however it happened.
 - `watchTransform` returns a stop for its handler; the object's other watchers keep hearing.
+- *Not yet confirmed in the app.* Skill `make-grabbables-and-seats`: mounts climb slopes on a high body collider over a
+  short round foot, driving along the ground plane a ray down finds, gravity's pull along the slope cancelled and the
+  sideways grip level, with no hidden ramps.
+- *Not yet confirmed in the app.* Skill `make-grabbables-and-seats`: mounts stop at water, by a water volume the drive
+  graph reads or a page zone.
+- *Not yet confirmed in the app.* Skill `make-grabbables-and-seats`: a mount left free to tip rights itself from its
+  drive graph.
+- *Not yet confirmed in the app.* Mounts: a new host takes on its predecessor's free record at the ride it saw too,
+  and the host writes every record again every `timing.resendSeconds` (10), so a write the app gave up on is put right.
+- *Not yet confirmed in the app.* `await Mounts#newVisit()`, in the world's `resetGame`, sends every mount home at once,
+  frees any record left ridden and drops a ride still being asked for, as mounts stay where the last visit left them.
+  The host's idle home follows `homeAfterSeconds` later, for a graph that ignored the first while its seat was taken.
+  Calls that overlap share one reset, and it resolves `false` (with one warning) when a free record still fails after
+  a second try.
+- *Not yet confirmed in the app.* Ice glide: `iceGlide(scene)` (`altspacevr-kit/features`) pushes the local player on
+  along their last move with a velocity change that eases out over about 1.5 s (`glideShare`, `glidePushes`,
+  `ICE_GLIDE`), as the SDK has no player friction; it needs Scripts may change physics set to Any script, which the
+  page can't check, as `AddPlayerForce` settles once sent. The
+  configure-world-settings skill says when to start and stop it.
 - Mounts: `mayRide(mount, uid)` limits who may ride each mount (only whoever spawned it, say); a page doesn't ask for
   one it may not ride, and the host turns down anyone who asks anyway.
 - Mounts: the rider's page sends its drive graph `<graph>:claim` once a second while riding, for the graph to take the

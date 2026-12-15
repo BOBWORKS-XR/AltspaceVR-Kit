@@ -24,6 +24,8 @@ import {
 } from "./support/fakeRoom.ts";
 import { type GraphMessage, recordGraphMessages } from "./support/graphMessages.ts";
 
+type SendToGraph = (id: string, data: unknown) => Promise<void>;
+
 const TIMING = { beatSeconds: 2, silentReleaseAfterSeconds: 8, homeAfterSeconds: 30 };
 const GRAPHS = ["mount-a", "mount-b"];
 const KEY_CODES = {
@@ -89,7 +91,13 @@ const BLOCKERS = [
 const STEER_BLOCKS = ["SetBlockLeftThumbstick", "SetBlockRightPrimary", "SetBlockRightSecondary"];
 
 // the app's side of one page's scene: the graphs it messages and the blocks it holds, minus any setter an older app lacks
-function wire(world: Stable, page: FakePage, options: Partial<MountOptions> = {}, lacking: string[] = []): Promise<Mounts> {
+function wire(
+  world: Stable,
+  page: FakePage,
+  options: Partial<MountOptions> = {},
+  lacking: string[] = [],
+  around: (send: SendToGraph) => SendToGraph = (send) => send,
+): Promise<Mounts> {
   world.graph.set(page.uid, []);
   world.blocked.set(page.uid, new Set());
   world.blockCalls.set(page.uid, []);
@@ -107,7 +115,7 @@ function wire(world: Stable, page: FakePage, options: Partial<MountOptions> = {}
     },
   ]);
   Object.assign(page.scene, {
-    SendToVisualScripting: recordGraphMessages(world.graph.get(page.uid)!),
+    SendToVisualScripting: around(recordGraphMessages(world.graph.get(page.uid)!)),
     ...Object.fromEntries(setters),
   });
   for (const setter of lacking) Reflect.deleteProperty(page.scene, setter);
@@ -142,13 +150,13 @@ async function stable(count: number, options: Partial<MountOptions> = {}): Promi
 }
 
 // the player's page loads again while they stay in the world, as a reload does
-async function reload(world: Stable, index: number): Promise<void> {
+async function reload(world: Stable, index: number, around?: (send: SendToGraph) => SendToGraph): Promise<void> {
   const old = world.pages[index]!;
   old.dead = true;
   world.network.members = world.network.members.filter((member) => member.uid !== old.uid);
   const page = await join(world.network, playerOf(index), BUILD);
   world.pages[index] = page;
-  world.mounts[index] = await wire(world, page);
+  world.mounts[index] = await wire(world, page, {}, [], around);
 }
 
 const act = (page: FakePage, work: () => unknown): Promise<unknown> => runAs(page, work);
@@ -168,6 +176,17 @@ async function mounted(count: number, riderIndex: number, options: Partial<Mount
   await act(world.pages[riderIndex]!, () => world.mounts[riderIndex]!.ride(0));
   await advance(3000);
   return world;
+}
+
+// player 2 acts just before the host leaves, and the record reaches player 1, who hosts next, only after the handover
+async function handOverAfter(world: Stable, work: () => unknown): Promise<void> {
+  const { network, pages } = world;
+  network.stateDelays = (page, path) => (page === pages[1] && path.startsWith("stable.mounts") ? 300 : 0);
+  await act(pages[2]!, work);
+  await advance(50);
+  await leave(network, pages[0]!.uid);
+  await advance(5000);
+  assert.equal(pages[1]!.game.host, pages[1]!.uid);
 }
 
 describe("a mount's rider lock", () => {
@@ -617,18 +636,19 @@ describe("a mount's rider lock through trouble", () => {
     assert.deepEqual(riders(world, 0), [pages[1]!.uid, pages[1]!.uid, pages[1]!.uid]);
   });
 
-  it("keeps a ride the old host granted as it handed over", async () => {
-    const world = await stable(3);
-    const { network, pages, mounts } = world;
-    network.stateDelays = (page, path) => (page === pages[1] && path.startsWith("stable.mounts") ? 300 : 0);
-    await act(pages[2]!, () => mounts[2]!.ride(0));
-    await advance(50);
-    await leave(network, pages[0]!.uid);
-    await advance(5000);
-    assert.equal(pages[1]!.game.host, pages[1]!.uid);
-    assert.equal(mounts[2]!.riding(), 0);
-    assert.deepEqual([mounts[1]!.view(0).rider, mounts[2]!.view(0).rider], [pages[2]!.uid, pages[2]!.uid]);
-  });
+  for (const [waitMs, after] of [
+    [0, ""],
+    [18_700, ", after the new host's resend had come due"],
+  ] as const) {
+    it(`keeps a ride the old host granted as it handed over${after}`, async () => {
+      const world = await stable(3);
+      const { pages, mounts } = world;
+      await advance(waitMs);
+      await handOverAfter(world, () => mounts[2]!.ride(0));
+      assert.equal(mounts[2]!.riding(), 0);
+      assert.deepEqual([mounts[1]!.view(0).rider, mounts[2]!.view(0).rider], [pages[2]!.uid, pages[2]!.uid]);
+    });
+  }
 
   it("gives the host the mount of a rider who just left while the app has yet to say who owns the world", async () => {
     const network = await arcadeRoom(2);
@@ -790,3 +810,274 @@ describe("the rider's desktop keys", () => {
     assert.deepEqual(steered(world, rider, "mount-a:moveY"), []);
   });
 });
+
+describe("a mount's record kept current by the host", () => {
+  it("is freed on every page when the old host freed it as it handed over", async () => {
+    const world = await mounted(3, 2);
+    const { mounts } = world;
+    await handOverAfter(world, () => mounts[2]!.dismount());
+    assert.deepEqual([mounts[1]!.view(0).rider, mounts[2]!.view(0).rider], [null, null]);
+  });
+
+  it("reaches the room on the host's next resend when the app gave up on its write", async () => {
+    const world = await stable(2, { timing: { ...TIMING, resendSeconds: 4 } });
+    const { network, pages, mounts } = world;
+    let refused = false;
+    network.stateError = (page, path) => {
+      if (refused || page !== pages[0] || path !== "stable.mounts.0") return null;
+      refused = true;
+      return "server_error";
+    };
+    await act(pages[1]!, () => mounts[1]!.ride(0));
+    await advance(3000);
+    assert.equal(mounts[1]!.riding(), null, "the grant never reached the room");
+    await advance(4000);
+    assert.equal(mounts[1]!.riding(), 0);
+    assert.equal(network.valueAt("stable.mounts.0.rider"), pages[1]!.uid);
+  });
+});
+
+describe("a new visit", () => {
+  it("sends every mount home through this page's graph and frees any record left ridden", async () => {
+    const world = await mounted(2, 1);
+    const { pages, mounts } = world;
+    crash(world.network, pages[1]!.uid);
+    await act(pages[0]!, () => mounts[0]!.newVisit());
+    assert.deepEqual(
+      GRAPHS.map((graph) => sent(world, pages[0]!, `${graph}:home`).map((message) => message.data)),
+      [[1], [1]],
+    );
+    await advance(1000);
+    assert.equal(mounts[0]!.view(0).rider, null);
+  });
+
+  it("sends a mount home again on the host's later tend, as a graph whose seat was still taken ignores the first", async () => {
+    const world = await mounted(2, 1);
+    const { pages, mounts } = world;
+    crash(world.network, pages[1]!.uid);
+    await act(pages[0]!, () => mounts[0]!.newVisit());
+    const freedAt = elapsed();
+    await advance((TIMING.homeAfterSeconds + 3) * 1000);
+    const homes = sent(world, pages[0]!, "mount-a:home");
+    assert.equal(homes.length, 2);
+    assert.ok(homes[1]!.at - freedAt >= TIMING.homeAfterSeconds * 1000, "the retry waits out the idle time");
+    await advance(TIMING.homeAfterSeconds * 2000);
+    assert.equal(sent(world, pages[0]!, "mount-a:home").length, 2, "the retry is sent once for the ride");
+    assert.equal(sent(world, pages[0]!, "mount-b:home").length, 1, "a mount nobody rode gets only the visit's home");
+  });
+
+  it("gets this page's own rider off first, so the graph's home finds the seat empty", async () => {
+    const world = await mounted(2, 0);
+    const { pages, mounts } = world;
+    await act(pages[0]!, () => mounts[0]!.newVisit());
+    assert.equal(mounts[0]!.riding(), null);
+    const order = world.graph.get(pages[0]!.uid)!.map((message) => [message.id, message.data]);
+    assert.ok(
+      order.findIndex(([id, data]) => id === "mount-a:ride" && data === 0) < order.findIndex(([id]) => id === "mount-a:home"),
+    );
+  });
+
+  it("sends home only once its rider's unseating has landed, and settles after both", async () => {
+    const world = await hostRiding();
+    delayRideMessages(world);
+    assert.deepEqual(await resetSettles(world, 0, 500, 1000), [false, true]);
+    assertUnseatedBeforeHome(world);
+  });
+
+  it("waits on an unseating a dismount just before it started, and settles after both", async () => {
+    const world = await hostRiding();
+    delayRideMessages(world);
+    await act(world.pages[0]!, () => world.mounts[0]!.dismount());
+    assert.deepEqual(await resetSettles(world, 0, 500, 1000), [false, true]);
+    assertUnseatedBeforeHome(world);
+  });
+
+  it("waits on the unseating a page loaded mid-ride sends, and settles after both", async () => {
+    const world = await mounted(2, 1);
+    await reload(world, 1, slowRides);
+    assert.deepEqual(await resetSettles(world, 0, 500, 1000, 1), [false, true]);
+    assertUnseatedBeforeHome(world, 1);
+  });
+
+  it("settles only once the host's freed record has landed, so resetGame can keep a leaving page alive for it", async () => {
+    const world = await mounted(2, 1);
+    crash(world.network, world.pages[1]!.uid);
+    assert.deepEqual(await resetSettles(world, 1000, 500, 1000), [false, true]);
+    assert.equal(world.network.valueAt("stable.mounts.0.rider"), null);
+  });
+
+  it("settles only once a riding host's own release has landed", async () => {
+    const world = await hostRiding();
+    assert.deepEqual(await resetSettles(world, 1000, 500, 2500), [false, true]);
+    assert.equal(world.network.valueAt("stable.mounts.0.rider"), null);
+  });
+
+  it("settles only once a release already on its way when the reset starts has landed", async () => {
+    const world = await hostRiding();
+    world.network.writeDelay = (page, path) => (page === world.pages[0] && path.startsWith("stable.mounts") ? 1000 : 0);
+    await act(world.pages[0]!, () => world.mounts[0]!.dismount());
+    assert.deepEqual(await resetSettles(world, 1000, 200, 3000), [false, true]);
+    assert.equal(world.network.valueAt("stable.mounts.0.rider"), null);
+  });
+
+  it("settles a riding host's reset only once its release lands, even across a resend", async () => {
+    const world = await hostRiding();
+    assert.deepEqual(await resetSettles(world, 15_000, 12_000, 30_000), [false, true]);
+    assert.equal(world.network.valueAt("stable.mounts.0.rider"), null);
+  });
+
+  it("drops a ride asked for before it, so the host's late grant leaves the player standing and the mount free", async () => {
+    await assertLateGrantDropped([0]);
+  });
+
+  it("keeps a ride an earlier reset dropped across a later one, so its late grant still leaves the mount free", async () => {
+    await assertLateGrantDropped([0, null]);
+  });
+
+  it("keeps each ride two resets dropped on different mounts, so both late grants leave their mounts free", async () => {
+    await assertLateGrantDropped([0, 1]);
+  });
+
+  it("turns down a ride asked for while it settles, so no grant lands on the mount it reports free", async () => {
+    const world = await stable(2);
+    const { pages, mounts } = world;
+    delayHostWrites(world, 1000);
+    let landed: unknown;
+    const reset = act(pages[0]!, async () => {
+      landed = await mounts[0]!.newVisit();
+    });
+    await advance(100);
+    await act(pages[1]!, () => mounts[1]!.ride(0));
+    // a grant written during the reset lands a write delay after it settles, before the ask's resend could be served
+    await advance(2400);
+    await reset;
+    assert.equal(landed, true);
+    assert.equal(mounts[1]!.riding(), null);
+    assert.deepEqual(riders(world, 0), [null, null]);
+  });
+
+  it("shares one reset between calls that overlap, so neither settles before the rider is freed", async () => {
+    const world = await mounted(2, 1, { timing: { ...TIMING, resendSeconds: 4 } });
+    const { network, pages, mounts } = world;
+    network.writeDelay = (page, path) => (page === pages[0] && path.startsWith("stable.mounts") ? 15_000 : 0);
+    // a resend goes out meanwhile, so each reset's free record waits behind it in the app's write queue
+    await advance(4000);
+    const settled = [false, false];
+    for (const call of [0, 1]) {
+      void act(pages[0]!, () => mounts[0]!.newVisit()).then(() => {
+        settled[call] = true;
+      });
+      await advance(100);
+    }
+    while (network.valueAt("stable.mounts.0.rider") !== null) {
+      assert.deepEqual(settled, [false, false]);
+      await advance(100);
+    }
+    await advance(30_000);
+    assert.deepEqual(settled, [true, true]);
+  });
+
+  it("waits in an abandoned room for this page's claim to land, then frees the record its last rider left", async () => {
+    const world = await mounted(2, 1);
+    const { network, pages } = world;
+    crash(network, pages[1]!.uid);
+    crash(network, pages[0]!.uid);
+    const joiner = await join(network, playerOf(2), BUILD);
+    const mounts = await wire(world, joiner);
+    assert.equal(joiner.game.host, pages[0]!.uid);
+    let settled: [unknown, unknown] | null = null;
+    void act(joiner, () => mounts.newVisit()).then((landed) => {
+      settled = [landed, network.valueAt("stable.mounts.0.rider")];
+    });
+    await advance(10_000);
+    assert.equal(joiner.game.host, joiner.uid);
+    assert.deepEqual(settled, [true, null]);
+  });
+
+  it("tries a release the app refuses once more, then warns once and settles false", async () => {
+    const world = await mounted(2, 1);
+    const { network, pages, mounts } = world;
+    crash(network, pages[1]!.uid);
+    network.stateError = (page, path) => (page === pages[0] && path === "stable.mounts.0" ? "server_error" : null);
+    const from = elapsed();
+    let landed: unknown;
+    await act(pages[0]!, async () => {
+      landed = await mounts[0]!.newVisit();
+    });
+    assert.equal(landed, false);
+    assert.equal(linesSince(from, "turned down the free record of mount 0 twice").length, 1);
+    assert.equal(network.valueAt("stable.mounts.0.rider"), pages[1]!.uid);
+  });
+});
+
+function delayHostWrites(world: Stable, delayMs: number): void {
+  world.network.writeDelay = (page, path) => (page === world.pages[0] && path.startsWith("stable.mounts") ? delayMs : 0);
+}
+
+// a player asks for each mount given (none for null), resetting their visit after each before the host's slowed grant lands, and is left standing with every mount free
+async function assertLateGrantDropped(asks: (number | null)[]): Promise<void> {
+  const world = await stable(2);
+  const { pages, mounts } = world;
+  delayHostWrites(world, 1000);
+  for (const mount of asks) {
+    if (mount !== null) await act(pages[1]!, () => mounts[1]!.ride(mount));
+    await advance(200);
+    await act(pages[1]!, () => mounts[1]!.newVisit());
+  }
+  assert.deepEqual(
+    [...GRAPHS.keys()].map((mount) => mounts[1]!.view(mount).asking),
+    [false, false],
+  );
+  await advance(5000);
+  assert.equal(mounts[1]!.riding(), null);
+  for (const [mount, graph] of GRAPHS.entries()) {
+    assert.deepEqual(riders(world, mount), [null, null]);
+    assert.deepEqual(sent(world, pages[1]!, `${graph}:ride`), []);
+  }
+}
+
+// resets the host's visit with its mount writes delayed, and says whether the reset settled before and after they land
+async function resetSettles(
+  world: Stable,
+  delayMs: number,
+  beforeMs: number,
+  afterMs: number,
+  index = 0,
+): Promise<[boolean, boolean]> {
+  const { network, pages, mounts } = world;
+  network.writeDelay = (page, path) => (page === pages[0] && path.startsWith("stable.mounts") ? delayMs : 0);
+  let settled = false;
+  void act(pages[index]!, () => mounts[index]!.newVisit()).then(() => {
+    settled = true;
+  });
+  await advance(beforeMs);
+  const early = settled;
+  await advance(afterMs);
+  return [early, settled];
+}
+
+// holds every ride message to a graph back a second, as a busy app might
+const slowRides =
+  (send: SendToGraph): SendToGraph =>
+  (id, data) =>
+    id.endsWith(":ride") ? new Promise((resolve) => setTimeout(() => resolve(send(id, data)), 1000)) : send(id, data);
+
+function delayRideMessages(world: Stable): void {
+  Object.assign(world.pages[0]!.scene, {
+    SendToVisualScripting: slowRides(recordGraphMessages(world.graph.get(world.pages[0]!.uid)!)),
+  });
+}
+
+function assertUnseatedBeforeHome(world: Stable, index = 0): void {
+  const order = world.graph.get(world.pages[index]!.uid)!.map((message) => [message.id, message.data]);
+  const unseated = order.findIndex(([id, data]) => id === "mount-a:ride" && data === 0);
+  assert.ok(unseated >= 0 && unseated < order.findIndex(([id]) => id === "mount-a:home"));
+}
+
+async function hostRiding(): Promise<Stable> {
+  const world = await stable(2);
+  await act(world.pages[0]!, () => world.mounts[0]!.ride(0));
+  await advance(600);
+  assert.equal(world.mounts[0]!.riding(), 0);
+  return world;
+}

@@ -402,10 +402,18 @@ export const TEXT = {
       `Mount ${mount}: the world lets only certain players ride it (its mayRide option, such as whoever spawned it), and this player isn't one, so the page didn't ask. Ride a mount of your own.`,
     neverLetOn: (mount: number): string =>
       `Mount ${mount}: the host never let this player on (the world's mayRide may not let them ride it, or the host had not yet heard who spawned it), so the page stopped asking. Ride it again to retry.`,
+    resetting: (mount: number): string =>
+      `Mount ${mount}: the world is resetting its visit, so no ride starts until every mount is free and home; ride it once the reset ends.`,
     notTheirs: (mount: number, name: string): string =>
       `Mount ${mount}: the host turned down ${name}'s ride, as the world's mayRide option doesn't let them ride it (it may be someone else's).`,
     sentHome: (mount: number, seconds: number): string =>
       `Mount ${mount}: nobody has ridden it for ${seconds} s, so its graph takes it back to its home marker.`,
+    newVisit: (count: number): string =>
+      `Mounts: a new visit began (the room was empty), so all ${count} go back to their home markers and nobody rides them.`,
+    resetUnwritten: (unwritten: readonly number[]): string =>
+      `Mounts: the app turned down the free record of mount ${unwritten.join(", ")} twice during the new visit's reset, so shared state may still name the last rider and the mount may stay held until the next host's resend.`,
+    resetHostless: (seconds: number): string =>
+      `Mounts: no host settled in the room within ${seconds} s of the new visit's reset (the election is still running, or no page may host), so no free record was written and shared state may still name the last rider until a host frees it.`,
   },
   wheels: {
     badShape: (problems: readonly string[]): string =>
