@@ -148,7 +148,8 @@ close to a row, open that skill and use that feature before writing the page's o
 | a sky show everyone watches at the same moment | [make-doors-and-lifts](../skills/make-doors-and-lifts/SKILL.md) | `runShow` (`altspacevr-kit/features`) |
 | things players can pick up and throw | [make-grabbables-and-seats](../skills/make-grabbables-and-seats/SKILL.md) |  |
 | a horse players can ride | [make-grabbables-and-seats](../skills/make-grabbables-and-seats/SKILL.md) | `wireMounts` (`altspacevr-kit/features`) |
-| custom buttons to steer a cart | [make-grabbables-and-seats](../skills/make-grabbables-and-seats/SKILL.md) | `watchControls` (`altspacevr-kit/features`) |
+| custom buttons to steer a cart | [make-grabbables-and-seats](../skills/make-grabbables-and-seats/SKILL.md) | `rebindControls` (`altspacevr-kit/features`) |
+| a rider stuck after jumping off a horse | [make-grabbables-and-seats](../skills/make-grabbables-and-seats/SKILL.md) | `wireMounts` (`altspacevr-kit/features`) |
 | steer a cart with a wheel | [make-grabbables-and-seats](../skills/make-grabbables-and-seats/SKILL.md) | `wireSteeringWheels` (`altspacevr-kit/features`) |
 | grab the wheel to drive | [make-grabbables-and-seats](../skills/make-grabbables-and-seats/SKILL.md) | `wireSteeringWheels` (`altspacevr-kit/features`) |
 | fade to black when players teleport | [make-scene-transitions](../skills/make-scene-transitions/SKILL.md) | `travelVeil` (`altspacevr-kit/features`) |

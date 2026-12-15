@@ -4,12 +4,15 @@ import type { HostedRoom } from "../../net/room.ts";
 import { readTagged, senderOf } from "../../sdk/oneShots.ts";
 import type { Store } from "../../sdk/store.ts";
 import { TEXT } from "../../text.ts";
+import { watchControls } from "../controls/controls.ts";
+import { withWheel } from "../controls/wheel.ts";
 import {
   type AppControl,
   type ControlIntents,
   type ControlScheme,
   type ControlSchemeName,
   DEFAULT_CONTROL_SCHEME,
+  NEUTRAL_INTENTS,
   resolveScheme,
   takenControls,
 } from "../controls/schemes.ts";
@@ -20,6 +23,9 @@ import { freeMount, type MountRecord, type MountRequest, mountAnswered, readMoun
 // the messages a mount's drive graph listens for, each as the Return ID `${graph}:${message}`
 export type MountGraphMessage = "ride" | "home" | DriveIntent;
 
+// the text `${graph}:left` a drive graph sends the page with Send Page Message when its seat stands the rider on its own
+const RIDER_LEFT = "left";
+
 export interface MountOptions {
   // the space-state key under which the host keeps one rider lock per mount
   path: string;
@@ -27,11 +33,13 @@ export interface MountOptions {
   tag: string;
   // each mount's graph name, the start of every Return ID its drive graph listens for
   graphs: readonly string[];
+  // each mount's body, the object its drive graph is on, in the order of `graphs`; the page hears the rider leave from it
+  bodies: readonly (BS.GameObject | null)[];
   timing?: Partial<MountTiming>;
   sendsPerSecond?: number;
-  // the scheme the rider steers with (watchControls' own), so the app stops using the controls it takes over
+  // the one scheme every mount of this wiring is steered with: the page reads its desktop keys, the drive graph its VR controls
   scheme?: ControlSchemeName | ControlScheme;
-  // while riding, the app's own use of the scheme's sticks, A, B and throttle trigger is blocked; off leaves both at work
+  // while riding, the app's own use of the scheme's sticks, stick clicks, A and B is blocked; off leaves both at work
   blockWhileRiding?: boolean;
 }
 
@@ -49,8 +57,10 @@ export interface MountView {
 export interface Mounts {
   ride(mount: number): void;
   dismount(): void;
-  // the player's intents, from watchControls or the world's own buttons; only the ridden mount's graph hears them
+  // intents from the world's own controls in place of the keys'; the ridden mount's graph takes them beside its own controller read
   steer(intents: ControlIntents): void;
+  // a held wheel's turn, which replaces the keys' turn in every send until it is null again
+  holdTurn(turn: number | null): void;
   view(mount: number): MountView;
   // the mount this page's player rides, if any
   riding(): number | null;
@@ -83,10 +93,15 @@ export async function wireMounts(scene: BS.Scene, store: Store, room: HostedRoom
   const timing = { ...MOUNT_TIMING, ...options.timing };
   const sendsPerSecond = options.sendsPerSecond ?? INTENT_SENDS_PER_SECOND;
   if (!(Number.isFinite(sendsPerSecond) && sendsPerSecond > 0)) throw new Error(TEXT.mounts.badSendsPerSecond(sendsPerSecond));
+  if (Array.isArray(options.scheme)) throw new Error(TEXT.mounts.oneScheme(options.scheme.length));
+  if (options.bodies.length !== options.graphs.length)
+    throw new Error(TEXT.mounts.bodiesPerGraph(options.bodies.length, options.graphs.length));
+  const scheme = options.scheme ?? DEFAULT_CONTROL_SCHEME;
   const blocking = options.blockWhileRiding ?? true;
-  const blockers = takenControls(resolveScheme(options.scheme ?? DEFAULT_CONTROL_SCHEME)).map(
-    (control) => `SetBlock${control}` as const,
-  );
+  // a trigger the scheme reads stays free: blocked, it stopped reaching the ride in the app
+  const blockers = takenControls(resolveScheme(scheme))
+    .filter((control) => !control.endsWith("Trigger"))
+    .map((control) => `SetBlock${control}` as const);
   const app: MountScene = scene;
   const mounts = [...options.graphs.keys()];
   const records: MountRecord[] = mounts.map(() => freeMount());
@@ -98,6 +113,8 @@ export async function wireMounts(scene: BS.Scene, store: Store, room: HostedRoom
   const ridingListeners = new Set<(mount: number | null) => void>();
   let asked: MountRequest | null = null;
   let exitHeld = false;
+  let controls: ControlIntents = NEUTRAL_INTENTS;
+  let heldTurn: number | null = null;
   // when the room's record stopped showing this page's ride, before the host had a chance to put it back
   let doubtedAt: number | null = null;
   // the ride this page got off once the room's record moved on, which the host putting it back gets the rider on again
@@ -105,6 +122,21 @@ export async function wireMounts(scene: BS.Scene, store: Store, room: HostedRoom
   const tenure = hostTenure(room);
   let blockWarned = false;
   let disposed = false;
+  const send = (): void => {
+    if (riding) link.set(withWheel(controls, heldTurn));
+  };
+  const steer = (intents: ControlIntents): void => {
+    const exitPressed = intents.exit && !exitHeld;
+    exitHeld = intents.exit;
+    controls = intents;
+    if (exitPressed && riding) {
+      leave(getOff());
+      return;
+    }
+    send();
+  };
+  // watched before anything else is installed, as a scheme on the app's own keys throws here and must leave nothing running
+  const keyboard = watchControls(scene, { scheme, devices: "keyboard", onChange: steer });
 
   const tell = (mount: number, message: MountGraphMessage, value: number): void => {
     void app.SendToVisualScripting(`${options.graphs[mount]}:${message}`, value);
@@ -285,6 +317,16 @@ export async function wireMounts(scene: BS.Scene, store: Store, room: HostedRoom
   };
   app.On("one-shot", hearBeat);
 
+  const leftSeat = options.bodies.map((body, mount) => {
+    const heard = (event: CustomEvent<string>): void => {
+      if (event.detail !== `${options.graphs[mount]}:${RIDER_LEFT}` || riding?.mount !== mount) return;
+      console.log(TEXT.mounts.leftSeat(mount));
+      leave(getOff());
+    };
+    body?.On("browser-message", heard);
+    return { body, heard };
+  });
+
   const movedOff = (): void => {
     if (!riding || Date.now() - riding.since < SIT_SETTLE_MS) return;
     console.log(TEXT.mounts.movedOff(riding.mount));
@@ -332,14 +374,11 @@ export async function wireMounts(scene: BS.Scene, store: Store, room: HostedRoom
     dismount() {
       leave(getOff());
     },
-    steer(intents) {
-      const exitPressed = intents.exit && !exitHeld;
-      exitHeld = intents.exit;
-      if (exitPressed && riding) {
-        leave(getOff());
-        return;
-      }
-      if (riding) link.set(intents);
+    steer,
+    holdTurn(turn) {
+      if (turn === heldTurn) return;
+      heldTurn = turn;
+      send();
     },
     view(mount) {
       const record = records[mount]!;
@@ -364,7 +403,9 @@ export async function wireMounts(scene: BS.Scene, store: Store, room: HostedRoom
       clearInterval(checkTimer);
       clearInterval(beatTimer);
       link.dispose();
+      keyboard.dispose();
       owned.dispose();
+      for (const { body, heard } of leftSeat) body?.Off("browser-message", heard);
       app.Off("one-shot", hearBeat);
       app.Off("player-teleported", movedOff);
     },

@@ -103,17 +103,20 @@ click counts as sitting and with Use Exit Position on, the teleport to its exit 
 
 A mount is a body one player rides and steers: a horse, a cart, a boat. Unity carries the whole ride: the body is a
 scene-built synced physics object, an SDK seat on it holds the rider, and a drive graph on it turns the rider's intent
-into forces. The page holds who rides (`wireMounts`) and passes on what they want (`watchControls`), on change only. It
-never drives the body: rotation and velocity reach a page frames late, so a drive loop there pushes against where the
-body was, overshoots and wobbles, and pays a bridge round trip for every force.
+into forces, reading the rider's VR controller itself. The page holds who rides (`wireMounts`) and passes on what the
+desktop keys (and any control the world builds, such as a wheel) want, on change only. It never drives the body:
+rotation and velocity reach a page frames late, so a drive loop there pushes against where the body was, overshoots and
+wobbles, and pays a bridge round trip for every force.
 
 ### The prefab
 
 - The root is the body: a Rigidbody (interpolated, X and Z rotation frozen or the centre of mass set low, so it
-  can't tip; any lean on a slope is a visual child's), its solid colliders, a BS Object Id, and a BS Synced Object
+  can't tip; any lean on a slope is a visual child's), its solid collider, a BS Object Id, and a BS Synced Object
   with take-ownership on collision and on proximity both off, or a player walking up takes the ridden mount from its
   rider, or sets a parked one falling
   ([multiplayer overview](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/multiplayer/overview.md)).
+- The solid collider is a capsule laid along the body (its direction the body's forward axis), not a box: the rounded
+  ends ride up over a kerb, a step or a lip in the ground, where a box's front edge catches and stops the mount dead.
 - The seat is the SDK's, a child of the body, so the rider becomes the body's owner and their own physics drives it.
   Give the seat no click collider of its own: clicking it would seat a player the lock never granted, so the drive
   graph sits and stands the rider instead. Turn Unseat On Move and Unseat On Jump off (the stick and the jump button
@@ -131,19 +134,46 @@ with the Builder's checklist on
 ([Visual Scripting](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/visual-scripting/overview.md)).
 
 - Messages: one On BullSchript Callback Received for each, filtered by its Return ID, `<graph>:<message>`, `<graph>`
-  being the mount's entry in `wireMounts`' `graphs`: `ride`, `home`, `moveX`, `moveY`, `turn`, `jump` and `action`.
+  being the mount's entry in `wireMounts`' `graphs`: `ride`, `home`, and the page's intents `moveX`, `moveY`, `turn`,
+  `jump` and `action` (from the desktop keys, or a control the world sends through `mounts.steer`).
   `scene.SendToVisualScripting` reaches only the graph on the sender's own machine, so only the rider's graph hears
   intents ([space browser](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/browser/space-browser.md)). The
   value comes as JSON text: read it with String To Float Invariant Culture (`ParseStringInvariant` on the allow list)
   into a float variable, never a parse that follows the player's locale and reads a decimal comma.
-- `ride` 1: Take Ownership on the Synced Object, then the seat's Sit member; `ride` 0: its Stand member, and every input
-  variable back to zero
+- `ride` 1: Take Ownership on the Synced Object, then the seat's Sit member; `ride` 0: clear `riding` first, then its
+  Stand member, and every input variable back to zero
   ([player setup](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/components/player-setup.md)). Keep a
   `riding` variable beside them.
+- The controller, which only the graph reads (required: the page sends no VR input): On Controller Axis Update and On
+  Controller Button Pressed and Released (On Trigger Axis Update for `throttle`), acting only while `riding` and Do I
+  Own, since every device's copy hears its own player's controller. Pick the scheme's stick by `Hand Side` and its
+  buttons by `Button Type`
+  ([triggers](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/visual-scripting/triggers.md), Controller
+  buttons; [enums](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/reference/enums.md)) into input variables
+  of their own, beside the ones the page's messages set, and drive by whichever of the two is further from zero on each
+  axis (a button by either). So the page's intents still steer when present: the desktop keys, and a world's own
+  control (a wheel the rider holds) that sends its intents through `mounts.steer` while held. Read in the graph, the
+  ride has no page lag and no gap while the page waits to send a change. The exit buttons stand the rider as below.
+- The rider leaving on their own (a jump off, or the exit button the graph reads standing them): the trigger volume `home` uses sees the
+  local player leave (On Trigger Exit, Is Local User) while `riding`; clear `riding` and the inputs, Stand, and send
+  Send Page Message `<graph>:left` with the body as its Target. The seat reports no event of its own and the page hears
+  nothing of a jump off, so without this the rider walks away with their controls still blocked. The page hears it on
+  the body (`wireMounts`' `bodies`), gets off and lifts every block
+  ([write-the-page-script](../write-the-page-script/SKILL.md) owns graph-to-page messages).
 - On Fixed Update, only while `riding` and Do I Own: read the live `linearVelocity`, push along the body's forward
   toward the target speed (`moveY` times the forward speed, a slower one backwards) with AddForce, cancel sideways
   slip with a second force so it follows its nose, and set the yaw rate from `turn`. Ease the force so a full stick
   reaches top speed over about a second rather than at once.
+- A body on a frictionless physics material (so it doesn't drag or snag on the ground) has nothing but that sideways
+  force holding it to its heading: leave it out and a turn swings the nose round while the body drifts on the way it
+  was going, and no turn holds
+  ([physics](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/components/physics.md)).
+- Steer by curvature, not a fixed rate, so it turns in place slowly, tighter with speed, and never past its grip: yaw
+  rate = `turn` × min(max(standTurn, speed / k), grip / speed) while moving, and `turn` × standTurn standing still,
+  speed being the horizontal speed. standTurn (radians a second) is the slow turn in place, k (metres) the tightest
+  circle it turns at walking speed, and grip (metres a second squared) the most sideways pull it takes: the grip cap
+  comes last, so at speed the rate falls as grip / speed, speed × yaw rate never passes grip and a galloping mount
+  can't spin out.
 - Jump: on `jump` turning 1, a short ray down checks the ground and a cooldown stops a second jump in the air; then one
   upward velocity change (AddForce, VelocityChange). Never write the whole velocity, which throws away the speed the
   body had ([physics](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/components/physics.md)).
@@ -154,52 +184,74 @@ with the Builder's checklist on
   velocities, MovePosition and MoveRotation to the home marker. The page sends it only with nobody aboard, since a
   vehicle jumped in one step throws its riders
   ([seats](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/building-in-unity/seats.md)).
-- Animation, on every copy: On Update, the distance the body moved since the last frame over the frame's time, eased a
-  little, sets the Animator's `Speed`. Copies a player doesn't own are kinematic and follow the owner, so their
-  Rigidbody has no speed to read, and motion read this way keeps a mount pushing against a wall from galloping in place.
+- Animation, on every copy: On Update, the distance the body moved since the last frame over the frame's time sets
+  the Animator's `Speed`. Copies a player doesn't own are kinematic and follow the owner, so their Rigidbody has no
+  speed to read, and motion read this way keeps a mount pushing against a wall from galloping in place. Ease it on
+  every copy, the owner's too, over a few frames, and cap it no lower than the sprint speed: a kinematic copy moves in
+  the steps its updates bring, so the raw number jumps frame to frame, and a cap under the sprint clips the top gait,
+  and either flickers the blend tree between gaits.
   Match each clip's stride to the speed it plays at ([build-characters](../build-characters/SKILL.md)); hoof or wheel
   loops take pitch and volume from the same number.
 
 ### The page
 
 ```ts
-import { watchControls, wireMounts } from "altspacevr-kit/features";
+import { wireMounts } from "altspacevr-kit/features";
+import { findObjects } from "altspacevr-kit/sdk";
 
-const mounts = await wireMounts(scene, store, room, { path: "game.mounts", tag: "game-mounts", graphs: ["Mount1", "Mount2"] });
-watchControls(scene, { scheme: "steer", onChange: (intents) => mounts.steer(intents) });
+const graphs = ["Mount1", "Mount2"];
+const bodies = await findObjects(scene, graphs, "a mount's body, where its graph says the rider left");
+const mounts = await wireMounts(scene, store, room, {
+  path: "game.mounts", tag: "game-mounts", graphs, bodies, scheme: "steer",
+});
 mountTargets.forEach((target, mount) => target.On("click", () => mounts.ride(mount)));
 offButton.On("click", () => mounts.dismount());
 const { rider, riderName, mine, asking } = mounts.view(mountShown);
 ```
 
 - The rider lock is a key the host owns, one per mount. A ride goes to the first who asks and to nobody else until it
-  is free again: when the rider gets off (`dismount()` or the exit intent), leaves the world, goes quiet (their page
-  beats while riding), or is teleported off. A page that finds its player riding from before it loaded (a reload
+  is free again: when the rider gets off (`dismount()`, the exit intent, or their mount's graph saying they left the
+  seat), leaves the world, goes quiet (their page beats while riding), or is teleported off. A page that finds its player riding from before it loaded (a reload
   mid-ride) stands them up, zeroes the graph's intents and lets go. A rider's page waits a moment before acting on a
   record that drops them, since any player can write space state and the host puts its own back.
 - The lock is enforced by honest pages and the host, not by Unity: the seat would sit anyone the graph is told to, so
   only the rider's own page ever sends `ride` 1.
-- Intents go to the rider's graph only when they change, each at a capped rate with the latest value landing last.
-- While riding, the page blocks the app's own use of the controls the rider's scheme takes over (pass the same
-  `scheme` to `wireMounts` as to `watchControls`): the move stick, the right A (jump) and B (teleport), the right stick
-  for `twin-stick` and the left trigger (held objects, grapple) for `throttle`, and a stick click a rebinding uses (the
-  left one runs, the right one recentres a seated player). Getting off lifts them, and so does the page's next load. An app lacking a block gets the rest and one warning; `blockWhileRiding: false` turns them off
-  ([scene settings](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/javascript-api/scene-settings.md)).
-- `watchControls` turns the app's controller and keyboard events into the same intents. Schemes: `steer` (the
-  default: one stick drives and turns, the arrow keys on desktop), `twin-stick` (one stick moves, the other turns) and
-  `throttle` (the left trigger drives, the right one acts). Change a binding with `rebindControls`, by the names on
-  the SDK's enums page ([enums](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/reference/enums.md)). Bind
-  what every rider needs to buttons every device sends (the hands' grab and trigger actions): a gamepad, a touchscreen
-  and the keyboard each send only some of a controller's own buttons
+- Getting on takes 2 to 3 s (measured on SDK 4.0.46): the ask goes to the host, its record comes back, and then the
+  graph takes ownership. Show the wait from `view(mount).asking` (a sound, a hint by the mount) rather than starting
+  early: the kit sends `ride` 1 only on the grant, since sitting the rider first would hand the body's ownership to a
+  player the lock may still refuse, and two pressing at once would pull it back and forth.
+- `wireMounts` reads the scheme's desktop keys itself (`watchControls` with `devices: "keyboard"`) and sends what they
+  want; the scheme's sticks, triggers and buttons are what the drive graph reads and what the page blocks. Intents go
+  to the rider's graph only when they change, each at a capped rate with the latest value landing last.
+- One `wireMounts` takes one control scheme, and passing two throws: the controls it blocks and the keys it reads are
+  that scheme's. Mounts steered another way (a cart on `steer`, a boat on `twin-stick`) get their own wiring, with
+  their own path, tag, graphs and bodies.
+- `mounts.steer(intents)` is the channel for a control the world builds (a lever the rider holds): the graph takes its
+  intents beside its own controller read, as above. A wheel holds only the turn (`mounts.holdTurn`, below).
+- While riding, the page blocks the app's own use of the controls the rider's scheme takes over: the move stick, the
+  right A (jump) and B (teleport), the right stick for `twin-stick`, and a stick click a rebinding uses (the left one
+  runs, the right one recentres a seated player). The graph reads the controller, but the app still acts on it: an
+  unblocked stick walks, A jumps and B teleports the rider off the seat. A block stops only the app's use, and the
+  controller events still arrive. A trigger the scheme reads (the `throttle` scheme's left) stays unblocked: blocked,
+  it stopped reaching the ride in the app. Getting off lifts them, and so does the page's next load. An app lacking a
+  block gets the rest and one warning; `blockWhileRiding: false` turns them off
+  ([scene settings](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/javascript-api/scene-settings.md), Input
+  Blocking & Controller Events).
+- Schemes: `steer` (the default: one stick drives and turns, the arrow keys on desktop), `twin-stick` (one stick
+  moves, the other turns) and `throttle` (the left trigger drives, the right one acts). Change a binding with
+  `rebindControls`, by the names on the SDK's enums page
+  ([enums](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/reference/enums.md)), and build the graph's reads to
+  match. Bind what every rider needs to buttons every device sends (the hands' grab and trigger actions): a gamepad, a
+  touchscreen and the keyboard each send only some of a controller's own buttons
   ([scene settings](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/javascript-api/scene-settings.md), Which
   device sends what).
 - Keep every key binding off the app's own desktop keys
   ([testing in Play mode](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/getting-started/testing-in-play-mode.md),
   Moving around and Clicking, grabbing and typing), and off M, which mutes: a key the app also acts on walks, jumps,
-  crouches or grabs as it steers. The kit holds that list once (`APP_DESKTOP_KEYS`), and `watchControls` refuses a
+  crouches or grabs as it steers. The kit holds that list once (`APP_DESKTOP_KEYS`), and `wireMounts` refuses a
   scheme that binds one, naming the key, the app's use and the intent; pick another (an arrow key, I J K L, F,
-  Return, Backspace). `action` also comes from `TRIGGER_ACTION`, which the app's trigger keys send on desktop, so
-  those keys act as well as doing the app's trigger.
+  Return, Backspace). A graph reading `TRIGGER_ACTION` for `action` also hears the app's trigger keys on desktop (1
+  and 3), so those keys act as well as doing the app's trigger.
 
 ### Steering wheel
 
@@ -230,17 +282,18 @@ trigger or stick.
   from the body's own turning, as the Animator's `Speed` is read from its motion.
 
 ```ts
-import { watchControls, wireSteeringWheels } from "altspacevr-kit/features";
+import { wireSteeringWheels } from "altspacevr-kit/features";
 
 const wheels = wireSteeringWheels({ mounts, wheels: [{ mount: 0, wheel: cartWheel }] });
-watchControls(scene, { scheme: "throttle", onChange: (intents) => wheels.steer(intents) });
 ```
 
 - Only the rider's page reads the wheel: while its player rides that mount and a hand holds the wheel, it watches the
   wheel's local rotation, maps its turn to the `turn` intent (5° dead zone, full at 135°, in tenths;
-  `shape` changes them, `axis` names a hinge axis other than +Z) and passes it on through `mounts.steer` with the
-  controls' throttle and buttons, at the mounts' rate. Letting go hands steering back to the stick and keys, so a
-  spring-centred wheel and a released stick both steer straight.
+  `shape` changes them, `axis` names a hinge axis other than +Z) and holds it with `mounts.holdTurn`. `wireMounts`
+  sends one merged intent: while the wheel is held its turn replaces the desktop keys' turn, and throttle and buttons
+  come from the keys, at the mounts' rate. In VR the drive graph reads the controller itself; the wheel's turn arrives
+  as the page's `turn` intent, which the graph prefers whenever it is further from zero than the stick. Letting go
+  hands steering back to the stick and keys, so a spring-centred wheel and a released stick both steer straight.
 - A player who grabs the wheel without riding that mount is let go at once (`ReleaseGrab`, which acts on the local
   player only), and their grab steers nothing: the drive graph hears intents from its rider's own page alone
   ([space browser](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/browser/space-browser.md)). A rider who gets
@@ -254,7 +307,8 @@ watchControls(scene, { scheme: "throttle", onChange: (intents) => wheels.steer(i
 
 ### Comfort and access
 
-- There is always a way off on every device: the exit intent (B or Y, Backspace on desktop) and a button the world shows.
+- There is always a way off on every device: the exit buttons the graph reads (B or Y), Backspace on desktop, and a
+  button the world shows.
   With unseating turned off, the app no longer offers one.
 - A mount is a ride, so the ride rules apply: steady speeds, eased changes, a level view, never a jump in one step
   ([design-for-comfort-and-access](../design-for-comfort-and-access/SKILL.md),
@@ -264,8 +318,8 @@ watchControls(scene, { scheme: "throttle", onChange: (intents) => wheels.steer(i
 
 ### Testing
 
-- Controller events never reach a page in Play mode, while keys do, so test the ride there with the desktop keys and
-  the headset's controllers in the app
+- Test the ride in Play mode with the desktop keys, which the page sends, and the graph's controller read with the
+  headset's controllers in the app
   ([testing in Play mode](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/getting-started/testing-in-play-mode.md),
   [test-in-play-mode](../test-in-play-mode/SKILL.md), [test-in-the-app](../test-in-the-app/SKILL.md)).
 - With two players ([test-multiplayer-locally](../test-multiplayer-locally/SKILL.md)): both click one mount at once,
@@ -284,6 +338,7 @@ The SDK's own pages are the source of truth for component fields, limits and API
 - [multiplayer/overview.md](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/multiplayer/overview.md)
 - [visual-scripting/overview.md](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/visual-scripting/overview.md)
 - [browser/space-browser.md](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/browser/space-browser.md)
+- [visual-scripting/triggers.md](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/visual-scripting/triggers.md)
 - [components/physics.md](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/components/physics.md)
 - [reference/enums.md](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/reference/enums.md)
 - [getting-started/testing-in-play-mode.md](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/getting-started/testing-in-play-mode.md)

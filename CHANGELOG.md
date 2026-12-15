@@ -8,14 +8,43 @@ tag. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 
 ### Added
 
+- `watchControls` takes `devices: "keyboard"` to hear the desktop keys alone.
+- Mounts: a drive graph's Send Page Message `<graph>:left` on the mount's body gets its rider off, lifts every block
+  and frees the mount, as the seat tells the page nothing when a rider jumps off.
+- Skill `make-grabbables-and-seats`: a capsule collider along the body, steering by curvature, the sideways-slip force
+  a frictionless body needs, the graph reading the controller beside the page's intents and reporting the rider
+  leaving, speed eased on every copy and not capped below the sprint, and why getting on waits for the host's grant.
 - Steering wheels: `wireSteeringWheels` (`altspacevr-kit/features`) steers a mount from a wheel its rider grabs and
   turns on a hinge, reading the wheel's rotation in its column on the rider's page alone and
-  sending it to the mount's drive graph as the `turn` intent, through `mounts.steer` with the controls' throttle and
-  buttons; a grab from anyone not riding is let go. The mapping is pure: `wheelAngle`, `wheelSteer` (dead zone,
+  sending it to the mount's drive graph as the `turn` intent, through `mounts.holdTurn` with the desktop keys' throttle
+  and buttons; a grab from anyone not riding is let go. The mapping is pure: `wheelAngle`, `wheelSteer` (dead zone,
   range, steps), `withWheel` and `wheelShapeProblems`, with `conjugate` and `twistDegrees` in `altspacevr-kit/math`.
   The make-grabbables-and-seats skill has a Steering wheel section for the prefab, the hinge and testing.
+- `Mounts#holdTurn` holds a turn that replaces the desktop keys' turn in every send `wireMounts` makes, so a held
+  wheel and the keys reach the graph as one intent; `wireSteeringWheels` steers through it and needs no
+  `watchControls` of the page's own.
 - `Mounts#onRidingChange` hears this page's player get on and off a mount, however it happened.
 - `watchTransform` returns a stop for its handler; the object's other watchers keep hearing.
+
+### Changed
+
+- **Breaking:** a mount's drive graph reads the rider's VR controller itself, and `wireMounts` reads and sends only the
+  scheme's desktop keys (and whatever the world passes to `mounts.steer`), so the ride has no page lag or send-on-change
+  gap. VR schemes no longer drive from the page: a page that fed `mounts.steer` from `watchControls` sends the ride
+  every key twice. To migrate: add On Controller Axis Update and On Controller Button Pressed and Released (On Trigger
+  Axis Update for `throttle`) to each drive graph, acting while riding and owned, into variables beside the page's
+  intents, each axis driven by whichever is further from zero (the skill's drive graph has the nodes); remove the
+  page's `watchControls` feeding `mounts.steer` and any `controller` option passed to `wireMounts`. The stick and A and
+  B blocks stay, since the app still acts on them while the graph reads them.
+- **Breaking:** `wireMounts` takes `bodies`, each mount's root object in the order of `graphs` (`null` for one not
+  found). To migrate: find the bodies (`findObjects(scene, graphs, "a mount's body")` from `altspacevr-kit/sdk`), pass
+  them, and have each drive graph send Send Page Message `<graph>:left` when its seat stands the rider while `riding`
+  (the skill's drive graph has the nodes). A count that doesn't match `graphs` throws.
+- **Breaking:** `wireMounts` no longer blocks a trigger the scheme reads (the `throttle` scheme's left), since a
+  blocked trigger stopped reaching the ride in the app. A world that relied on that block to keep held objects or the
+  grapple off that trigger while riding calls `scene.SetBlockLeftTrigger` itself.
+- `wireMounts` takes one control scheme and throws, naming the fix, when given a list: mounts steered another way take
+  their own `wireMounts`.
 
 ## [0.62.0] - 2026-12-14
 
