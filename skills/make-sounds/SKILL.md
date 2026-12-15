@@ -1,10 +1,10 @@
 ---
 name: make-sounds
-description: "Use when a world needs sound effects, music, voices or ambience: generating them with ElevenLabs and sending numbered previews, levels and loudness, replacing or importing a sound, import settings and what playback costs on Quest; rolloff curves, a world's own mixer (ducking, snapshots per area), variation pools, voice priority, ambience beds and sounds players can locate."
+description: "Use when a world needs sound effects (footsteps, doors, hits), music, voices or ambience: generating them with ElevenLabs and sending numbered previews, levels and loudness (music too loud), replacing or importing a sound, import settings and what playback costs on Quest; rolloff curves, a world's own mixer (ducking, snapshots per area), variation pools, voice priority, ambience beds and sounds players can locate."
 metadata:
   category: "sound"
-  sdk-checked: "4.0.45"
-  sdk-checked-on: "2026-12-11"
+  sdk-checked: "4.0.46"
+  sdk-checked-on: "2026-12-14"
 ---
 
 # Make sounds
@@ -82,7 +82,9 @@ playing at once.
   sounds play than the app has voices, the lowest priority drops first, and a footstep then gives way before a line of
   dialogue does.
 - **Loops:** trim a loop to its exact sample count (`sound.py sfx --loop --seconds N` does), crossfade its last second
-  into its first, and encode it Ogg Vorbis, never MP3, whose encoder padding leaves a gap at every repeat.
+  into its first, and encode it Ogg Vorbis, never MP3, whose encoder padding leaves a gap at every repeat. A loop that
+  follows a speed (hoofs, an engine) is the drive graph's:
+  [make-grabbables-and-seats](../make-grabbables-and-seats/SKILL.md), The drive graph.
 - **Audio:** a replacement sound keeps the source, envelope and timing it replaces; only the clip changes. Trim leading
   silence, except a stinger's lead-in (Placing sounds, below). Set its level by what reaches the listener, not by the
   old clip: integrated loudness (ffmpeg `ebur128`) plus the source volume, its envelope peak and the rolloff at the

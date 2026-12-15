@@ -1,10 +1,10 @@
 ---
 name: switch-the-world-look
-description: "Use when a world changes its whole look in play: named presets (day, night, winter, a party) the room fades between, one-shot effects for an event (fireworks, lanterns), who may switch (the owner, named players, players the owner grants, a schedule by time of day or date), the stock environment graph that fades fog, ambient, sun, global shader values, the sky and particles, the shader coat (snow on upward faces, wet, tint, glow) a world's own shaders take, night for a baked world by tinting its baked light, and snowfall that follows each player. Also what a look can't reach (players' own objects and avatars) and its Quest budgets."
+description: "Use when a world changes its whole look in play: named presets (day, night, winter, a party) the room fades between, one-shot effects for an event (fireworks, confetti), who may switch (the owner, named players, players the owner grants, a schedule by time of day or date), the stock environment graph that fades fog, ambient, sun, global shader values, the sky and particles, the shader coat (snow on upward faces, wet, tint, glow) a world's own shaders take, night for a baked world by tinting its baked light, and snowfall that follows each player. Also what a look can't reach (players' own objects and avatars) and its Quest budgets."
 metadata:
   category: "lighting"
-  sdk-checked: "4.0.45"
-  sdk-checked-on: "2026-12-11"
+  sdk-checked: "4.0.46"
+  sdk-checked-on: "2026-12-14"
 ---
 
 # Switch the world look
@@ -26,7 +26,7 @@ import { wireEnvironment } from "altspacevr-kit/features";
 
 const look = await wireEnvironment(scene, store, room, {
   path: "plaza.look", tag: "plaza-look", graph: "environment",
-  skies: ["clear", "stars"], particles: ["snowfall"], effects: ["fireworks", "lanterns"],
+  skies: ["clear", "stars"], particles: ["snowfall"], effects: ["fireworks", "confetti"],
   base: {
     fog: { colour: "#9fb4c8", density: 0.012 },
     ambient: { colour: "#c8d0d8" },
@@ -178,12 +178,13 @@ presets: {
 },
 ```
 
-- **Coat Lit** is a URP shader, so it reads lightmaps, which as of SDK 4.0.45 the BS/Mobile shaders don't
-  ([shaders/overview.md](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/shaders/overview.md), Lighting; check
-  that page for the SDK you have). It takes BS/Mobile/PBR's property names and meanings
+- **Coat Lit** is a URP shader for light-mapped scenery that takes the coat and the night tint. The BS/Mobile shaders
+  read a bake too from SDK 4.0.46, but no kit global
+  ([shaders/overview.md](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/shaders/overview.md), Lighting). It
+  takes BS/Mobile/PBR's property names and meanings
   ([shaders/pbr.md](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/shaders/pbr.md)): a material keeps its
   values moving between the two, which keeps a world's scenery and its moving props on one set of maps, and lets
-  scenery move to BS/Mobile/PBR if a later SDK gives it lightmaps. Its keywords
+  scenery that needs no coat or night tint move to BS/Mobile/PBR. Its keywords
   follow its values as BS/Mobile's do, so a map left empty costs nothing. It adds Weather Reach (0 under a roof: no
   snow or wet there, still tint, glow and night) and an optional Snow Noise map, sampled once in world space. Snow
   settles by the mesh's slope, not the normal map's. Switching to BS/Mobile/PBR in the Inspector runs the SDK's
@@ -202,6 +203,12 @@ presets: {
   subgraph: a `.shadersubgraph` is Shader Graph's own serialized file, tied to its version, while the node reads the
   include directly ([Unity's Custom Function node](https://docs.unity3d.com/Packages/com.unity.shadergraph@17.0/manual/Custom-Function-Node.html)).
 - The coat is arithmetic only, no branches, and reads no texture but the optional noise.
+- Flat-shaded scenery passes the face's true normal (its own flat normals, never smoothed ones, which tilt a wall's
+  edges up) and keeps the snow a threshold (`_KitSnowAmount` at about 0.5 or less, a small softness), so a wall leaning
+  a few degrees takes none. Roofs take their own even coat, a snowed variant of the roof material swapped as in the
+  fallback below, since a slope mask leaves a pitched roof patchy.
+- Glints (snow sparkle) are sized in screen space, a fixed 1-2 px each (measured on SDK 4.0.46), fading out with distance. Glints on world-space
+  cells change size with distance: large blotches up close or none at all far off.
 
 ### Moving URP Lit materials to Coat Lit
 
@@ -231,9 +238,10 @@ the coat follows from it.
 - **Takes the coat and the night tint:** a world's static, light-mapped scenery on Coat Lit, or on a creator's own URP
   shader or Shader Graph with the include, as above.
 - **Can't:** anything on a BS/Mobile shader, so moving props, every Safe version and avatars. Those shaders come with
-  the app and read no kit global, and as of SDK 4.0.45 they don't read baked lightmaps either
-  ([shaders/overview.md](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/shaders/overview.md), Lighting; check
-  that page for the SDK you have). A third-party shader is the same. Players' own objects and avatars stay as they are.
+  the app and read no kit global: from SDK 4.0.46 they read a bake
+  ([shaders/overview.md](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/shaders/overview.md), Lighting) but
+  nothing tints it, so light-mapped scenery on them stays day-lit under a night preset. A third-party shader is the
+  same. Players' own objects and avatars stay as they are.
 - **Fallback, per material, for the world's own few:** a tint or a night glow sets the material's `_BaseColor` or
   `_EmissionColor` when the look changes; snow swaps in a snowed variant of the material. A world that is always
   winter swaps them at edit time ([show-the-outdoors-through-windows](../show-the-outdoors-through-windows/SKILL.md),
@@ -257,8 +265,8 @@ A world baked for day can't rebake for night in play. A night preset tints the b
 
 - Bake the base look, as the scene is saved; Coat Lit's bake pass sees each surface uncoated, so the bake is the
   same whatever preset the editor shows.
-- URP's own Lit never reads the tint, so baked scenery on it stays day-lit: switch the lightmapped materials to Coat
-  Lit, packing their maps first ([Moving URP Lit materials to Coat Lit](#moving-urp-lit-materials-to-coat-lit)).
+- URP's own Lit and the BS/Mobile shaders never read the tint, so baked scenery on them stays day-lit: switch the
+  lightmapped materials to Coat Lit, packing their maps first ([Moving URP Lit materials to Coat Lit](#moving-urp-lit-materials-to-coat-lit)).
   What can't take the tint, and its fallback, is [What takes the coat](#what-takes-the-coat-and-what-cant).
 - Light probes keep the bake's light, which no preset changes, and avatars and players' objects are lit by them; at
   night they stay lit as baked, apart from the realtime sun and fog. Keep night presets dusky rather than black, or

@@ -1,6 +1,6 @@
 ---
 name: start-a-world
-description: "Use when creating a new Altspace world or checking the platform's hard limits: Unity version, SDK registry, URP, layers, upload rules, Quest budgets, object-id limits."
+description: "Use when creating a new Altspace world (an empty world project) or checking the platform's hard limits: Unity version, SDK registry, URP, layers, upload rules, Quest budgets, object-id limits."
 metadata:
   category: "start"
   sdk-checked: "4.0.45"
@@ -51,12 +51,21 @@ a copy ([installation](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/g
 - **Quest budget**: the SDK's [performance](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/reference/performance.md) page states the triangle, texture, audio and
   light limits for a world and what Quest draws differently. Bake lighting and probes; mirrors and BS Browsers are
   expensive. See [measure-performance](../measure-performance/SKILL.md) for frame budgets.
-- **About 5,000 BS Object Ids per scene.** Past roughly that many page-visible objects (on at load, with an id), the
-  page's `scene.Find` silently comes back empty for the rest, by id order: whole families of buildings, enemies and the
-  gate vanish with no error (measured on SDK 4.0.37), and the docs don't state it. Keep a scene well under it (4,500 leaves room); give an id only
-  to what the page drives, and reach a model's parts through its root rather than an id on each part.
+- **BS Object Ids per scene are limited.** Past the limit, the page's `scene.Find` silently comes back empty for the
+  rest, by id order: whole families of buildings, enemies and the gate vanish with no error. Read the current limit
+  from the installed SDK's [BSObjectId docs](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/multiplayer/overview.md#bsobjectid)
+  and its build checklist warnings, and keep the scene well under it. Where those state no number, page lookups were
+  seen failing past about 5,000 per scene (measured on SDK 4.0.37); keep a scene well under that (4,500 leaves room).
+  Add IDs only where the page or an SDK component needs them, and reach a model's parts through its root rather than an id on each part.
+  Bounds guards and their count check follow [keep-players-in-bounds](../keep-players-in-bounds/SKILL.md).
 - The Builder's checklist is the source of truth before any build; how and when to run it, from code too, is in
   [publish-a-world](../publish-a-world/SKILL.md).
+
+## Work in the world root
+
+After the first `npx --no altspacevr-kit-skills` in `page/`, the world is built only from a fresh session in its root,
+`cd <world> && claude` or `cd <world> && codex`; [onboard-a-new-creator](../onboard-a-new-creator/SKILL.md) (First-run
+check) says why.
 
 ## SDK docs
 
@@ -66,3 +75,4 @@ The SDK's own pages are the source of truth for component fields, limits and API
 - [building-in-unity/layers.md](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/building-in-unity/layers.md)
 - [reference/performance.md](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/reference/performance.md)
 - [building-in-unity/publishing.md](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/building-in-unity/publishing.md)
+- [multiplayer/overview.md](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/multiplayer/overview.md)

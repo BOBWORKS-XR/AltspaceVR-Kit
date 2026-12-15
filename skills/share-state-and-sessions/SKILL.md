@@ -1,6 +1,6 @@
 ---
 name: share-state-and-sessions
-description: "Use when a world shares more than a simple game: keys only the owner may write, an owner-only admin panel or room-admin tools to hide from players (and from a private instance's creator), server-run matches, private instances and room info, world state every instance shares, XP rewards, files a world saves, leaderboards and saves players can't fake (a score server of the world's own), play credits with stakes and payouts, secrets the server deals each player, a clock every player agrees on, verifying who hosts, keeping bots out, or limiting how fast each player's requests are served."
+description: "Use when a world shares more than a simple game: keys only the owner may write, an owner-only admin panel or menu (shown only to the owner, an admin panel that shows to everyone), room-admin tools or tools for players the owner grants, hidden from everyone else (and from a private instance's creator), server-run matches, private instances and room info, world state every instance shares, XP rewards, saved progress, files a world saves, leaderboards and saves players can't fake or cheat (a score server of the world's own), play credits or coins players stake and win, secrets the server deals each player, a clock every player agrees on, verifying who hosts and who takes over when the host leaves, a player's press the host decides on, keeping bots out, or limiting how fast each player's requests are served."
 metadata:
   category: "page"
   sdk-checked: "4.0.45"
@@ -26,8 +26,9 @@ The SDK covers much of what a shared game needs; reach for these before building
 - **XP rewards:** event keys the page grants, with what each pays set on altvr.app; under XP rewards, below.
 - **World files:** data a world saves beyond space state's lifetime; what they hold and what they can't is under World
   files, below.
-- **A shared clock:** the Sync Loop and the multiplayer overview's shared clock give every player the same time; what
-  runs on it is in [write-the-page-script](../write-the-page-script/SKILL.md), Shared time.
+- **A shared clock:** the Sync Loop and the multiplayer overview's shared clock give scene components and graphs the
+  same time; a page has none, so it times events by send stamps
+  ([write-the-page-script](../write-the-page-script/SKILL.md), Shared time).
 - **Verifying a host or a role:** World Roles' signed tokens are the proof; `isOwner`, `isAdmin` and `isSpaceAdmin` come
   from each player's own app and are fit only for what a page shows.
 - **Rate limits:** the host serves each player only so many requests a second (a small budget per player that refills
@@ -50,6 +51,10 @@ Decide per tool whose it is:
 - **The room's admins** (`who: "roomAdmins"`, from `isAdmin`): running this room's round, a start or kick button,
   whatever a party's creator may do in their own room. The owner and moderators count everywhere, a creator only inside
   their instance.
+- **Players the owner grants** (`who: "granted"`): a light desk, a DJ booth, a stage's controls the owner hands to
+  helpers. The owner sees it too. `wireGrants(store, path, visibility)` passes the granted uids to
+  `visibility.setGranted(uids)`, the list already there and every change, read from a protected key (above), so a
+  player can't grant themselves; nobody but the owner sees it before that list arrives.
 - **A server-checked role** ([World Roles](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/javascript-api/world-roles.md)):
   whatever must hold against a modified app (a save, a licence, credits). Showing the tool is still the page's job.
 
@@ -63,8 +68,9 @@ const visibility = await wireVisibility(scene, [
 ```
 
 A private instance's creator then sees the start button in their room and never the owner's panel; the owner sees
-both in a private instance and the panel in the public one. Everything stays hidden until the app names the room, and
-the list is read again on each join and reconnect.
+both in a private instance and the panel in the public one. Every object is hidden as soon as the page wires it and
+stays hidden until the app names the room (and, for a granted rule, until the grants arrive), so nothing shows to the
+wrong player in between; the list is read again on each join and reconnect.
 
 - **Play mode:** there is no room there, so every rule stays hidden. Pass `{ playMode: "shown" }` to see them while
   testing in the editor; an app too old for room info answers like Play mode, so drop it before publishing.
@@ -169,6 +175,53 @@ the results out:
 - A run's inputs prove the score they make, not that a person played them, so a replayed game keeps its bounds too.
 - Board names are whatever players call themselves: the server strips control and bidi characters, and the page shows
   them as plain text, never as HTML or rich text.
+
+Saves the server checks, when a world wants it: the page checks what it can, the server decides.
+
+- A slot the world doesn't list keeps whatever the page sends, as before. To have the server judge a slot, list it in
+  the server's `src/world/saves.ts` with a `check`, written by the world or combined from `saveRules.ts`:
+  `onlyGrows` (an older save sent again can't roll a value back), `numberWithin`, `mostBytes`, and `boundedGain`
+  (below). The server refuses an implausible save with the world's reason and keeps the one it had; the page tells the
+  player and goes on from it.
+- `src/world/` is pure and imports nothing outside itself, so the page can keep a byte-for-byte copy and run the same
+  check before it saves; `npm run check:world` in the server fails when the copies drift.
+- `loadSave` answers `savedAt` (when the slot was last kept, null for a new player) and `now`, both from the server's
+  clock, for any rule that needs to know how much time passed; never take that from the device, which a player can
+  wind forward.
+
+Choosing how a board ranks: pick what fits the world, there is no one shape.
+
+| Option | How it works | Pick it when |
+| --- | --- | --- |
+| Runs the server replays | The page submits a run, the server replays it from its seed (`submitRun`, `readBoard`). | A game round is deterministic from a seed and inputs. |
+| Scores from active play | A board's function reads only what the player did while present from their latest kept save. | Progress happens only while playing and the save carries it. |
+| Scores from saves | A slot's `boards` in `src/world/saves.ts` score each player's latest kept save with the world's own function; no page-sent number reaches it. | There is no run to replay, and the save is the record. |
+| Scores from saves, projected | As above, with `projected` adding the rate times time away, to the world's cap, when the list is rebuilt. | Progress keeps growing while a player is away and the board should show it. |
+
+Save boards in any form: reading one (`readSaveBoard`) takes no token and costs no write. The server rebuilds the top
+list from every save at most every five minutes and answers from memory between, with `refreshedAt`. A player's own
+rank and score come back with each save (`onSaved`), so the page never reads the board for itself.
+
+If progress grows while a player is away (optional):
+
+- Nothing runs while the player is gone: no background worker ticks their progress. When they return, the page works
+  out what they earned from `now - savedAt`, capped by the world, and saves straight away, so the same absence isn't
+  paid twice.
+- The slot's `boundedGain` check refuses a save that gains faster than the world's rate times the server time since the
+  last save (capped). Its allowance is only what a first save may start at, so repeated saves at one moment gain
+  nothing.
+
+```ts
+const MOST_AWAY_MS = 8 * 60 * 60 * 1000;
+const loaded = await scores.loadSave("progress");
+if (loaded.ok) {
+  const { data, savedAt, now } = loaded.value;
+  const awayMs = savedAt === null ? 0 : Math.min(now - savedAt, MOST_AWAY_MS);
+  progress.restore(data);
+  progress.grow(awayMs);
+  scores.save("progress", progress.state());
+}
+```
 
 Security on every host, the Worker included:
 

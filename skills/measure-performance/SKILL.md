@@ -1,6 +1,6 @@
 ---
 name: measure-performance
-description: "Use before and after adding content, to see what limits a frame and measure its cost in the editor."
+description: "Use before and after adding content, to see what limits a frame and measure its cost in the editor. Asked as: the world stutters or drops frames on Quest, what makes the frame rate drop."
 metadata:
   category: "performance"
   sdk-checked: "4.0.44"
@@ -51,7 +51,7 @@ The page's share of a Quest frame is its messages to Unity
 ([performance](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/reference/performance.md), Scripts). Worlds that
 missed frames or loaded slowly did one of these; each has a fix that costs nothing on screen:
 
-- **Don't drive motion from the page on a timer** (a ride stepped by `MovePosition` every few milliseconds, lanterns
+- **Don't drive motion from the page on a timer** (a ride stepped by `MovePosition` every few milliseconds, lamps
   bobbed, a label turned to face each player). Unity carries it: a velocity per straight leg, an Animator or Timeline
   started at the shared moment, a Spline Clock Rider, the SDK's Billboard. The rule and its one exception:
   [write-the-page-script](../write-the-page-script/SKILL.md); rides: [make-doors-and-lifts](../make-doors-and-lifts/SKILL.md).
@@ -68,10 +68,13 @@ missed frames or loaded slowly did one of these; each has a fix that costs nothi
 
 ## Measuring in the editor
 
+A measurement that sweeps every room is too long for one editor call: split it the way
+[drive-unity-with-mcp](../drive-unity-with-mcp/SKILL.md), Keeping the editor responsive, says.
+
 - **Draw calls in Play mode**: `UnityStats.drawCalls`, `setPassCalls`, `triangles` and `shadowCasters` after the frame
   drawn at a viewpoint (move the player's rig root, the top parent of `Camera.main`, and its head, queue a player-loop
   update, then read). Measure where
-  players stand and a staged worst case (every pad built, a late wave's enemies in view). Static batching doesn't cut draw
+  players stand and a staged worst case (every build spot filled, a late wave's enemies in view). Static batching doesn't cut draw
   calls: each visible batched renderer is still its own draw, and only the SRP Batcher's set-pass count stays low.
 
 - **What a camera draws**, with or without occlusion culling: toggle every MeshRenderer off and on (`Renderer.isVisible` only

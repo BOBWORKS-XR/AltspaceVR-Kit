@@ -1,10 +1,10 @@
 ---
 name: light-a-world
-description: "Use when lighting a world: baked and realtime lights, the per-object light limit on Quest, light probes for moving and small things, Bakery settings in code, baking, lightmap resolution, reflection probes, light the page tints or dims per player (start colours in the scene, tint zones), and soft glows from lit or backlit objects (TV ambilight or backlight, screen glow, backlit signs and panels, LED strips and coves, glowing frames). Also probe layout, light leaks, checking a bake, albedo ranges, and flicker or strobe limits for comfort."
+description: "Use when lighting a world or a room is too dark after baking: baked and realtime lights, the per-object light limit on Quest, light probes for moving and small things, Bakery settings in code, baking, lightmap resolution, reflection probes, light the page tints or dims per player (start colours in the scene, tint zones), and soft glows from lit or backlit objects (TV ambilight or backlight, screen glow, backlit signs and panels, LED strips and coves, glowing frames). Also probe layout, light leaks, checking a bake, albedo ranges, and flicker or strobe limits for comfort."
 metadata:
   category: "lighting"
-  sdk-checked: "4.0.45"
-  sdk-checked-on: "2026-12-11"
+  sdk-checked: "4.0.46"
+  sdk-checked-on: "2026-12-14"
 ---
 
 # Light a world
@@ -138,9 +138,9 @@ Look at the result before judging it, in this order:
 - A light that flickers stays out of the bake entirely: a realtime light with no shadows, and its fixture's glowing faces
   exported as their own part with no static flags, so neither the light nor the glow bakes into the walls. One Legacy clip
   drives the light's intensity and the part's `material._EmissionColor`, keyed from the sound's loudness (off in the
-  silences, flashing on the crackles within the flash limit below), and the sound's loop is cut to exactly the clip's length. The page restarts it on
-  every whole cycle of the shared clock ([write-the-page-script](../write-the-page-script/SKILL.md), Shared time), which
-  keeps sound and light locked and every player in step.
+  silences, flashing on the crackles within the flash limit below), and the sound's loop is cut to exactly the clip's length. A Sync Loop in the
+  scene restarts it on every whole cycle of the shared clock ([write-the-page-script](../write-the-page-script/SKILL.md),
+  Shared time), which keeps sound and light locked and every player in step.
 - A flicker or strobe flashes no more than three times a second, counting each bright and dark pair as one flash, above
   all where it lights a large part of the view (a corridor, a whole room): WCAG sets that threshold for photosensitive
   viewers ([three flashes](https://www.w3.org/WAI/WCAG22/Understanding/three-flashes-or-below-threshold.html)), and Meta
@@ -305,7 +305,8 @@ choice in a surface shader over the baked maps; the page itself writes only ligh
 - Architecture and large fixed furniture are lightmapped and need a second UV set (Generate Lightmap UVs on FBX,
   `generateSecondaryUVSet` on glTF). A pack's own second UV set can overlap (a toilet seat's top and underside shared
   texels, so the shadow under the lid showed on top as a dark blotch): rasterise each lightmapped mesh's UV2 per facing and
-  turn on Generate Lightmap UVs for any model where faces facing different ways claim the same texels. glTFast skips that setting for a mesh that already carries a UV2: strip the pack's UV2 first (re-export, or clear `mesh.uv2` and call `Unwrapping.GenerateSecondaryUVSet` in a postprocessor).
+  turn on Generate Lightmap UVs for any model where faces facing different ways claim the same texels. glTFast skips that setting for a mesh that already carries a UV2: strip the pack's UV2 first (re-export, or clear `mesh.uv2` and call `Unwrapping.GenerateSecondaryUVSet` in a postprocessor). A generated mesh's UV2 follows
+  [generate-geometry](../generate-geometry/SKILL.md).
 - Layered cloth (bedding: duvet over sheet, pillows into a bolster) takes light from probes, not lightmaps: its surfaces
   lie on and through each other, the texels inside the other layers bake as shadow, and the bed shows torn dark patches
   with stair-step edges. Check a lightmapped change after the bake, from the player's view, not with a work light.

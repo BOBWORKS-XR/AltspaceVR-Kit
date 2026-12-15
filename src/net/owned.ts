@@ -14,6 +14,8 @@ export interface OwnedKey {
 
 export interface OwnedWrites {
   write(key: OwnedKey, value: unknown): Promise<void>;
+  // resolves whether the value reached the room, false for a write the app turned down or a later one replaced
+  writeLanded(key: OwnedKey, value: unknown): Promise<boolean>;
   // the store keeps its screens, so a disposed guard stands aside rather than put back a record its feature no longer runs
   dispose(): void;
 }
@@ -84,14 +86,14 @@ export function guardOwned(store: Store, game: HostedRoom, owned: readonly Owned
   let issued = 0;
   let disposed = false;
   const mayWrite = (): boolean => !disposed && game.isHost() && !game.watchOnly;
-  const write = (key: OwnedKey, value: unknown): Promise<void> => {
+  const writeLanded = (key: OwnedKey, value: unknown): Promise<boolean> => {
     // a page that can't follow the room's build never writes state newer code reads
     if (game.watchOnly) {
       if (!leftToHost.has(key.path)) console.warn(TEXT.owned.watchOnly(key.feature, key.path));
       leftToHost.add(key.path);
-      return Promise.resolve();
+      return Promise.resolve(false);
     }
-    if (!mayWrite()) return Promise.resolve();
+    if (!mayWrite()) return Promise.resolve(false);
     const now = Date.now();
     issued += 1;
     const entry = { value, at: now, order: issued };
@@ -102,7 +104,11 @@ export function guardOwned(store: Store, game: HostedRoom, owned: readonly Owned
           key.path,
           (written.get(key.path) ?? []).filter((pending) => pending !== entry),
         );
+      return shared;
     });
+  };
+  const write = async (key: OwnedKey, value: unknown): Promise<void> => {
+    await writeLanded(key, value);
   };
   const restore = (key: OwnedKey): void => {
     standing.delete(key.path);
@@ -151,6 +157,7 @@ export function guardOwned(store: Store, game: HostedRoom, owned: readonly Owned
   }
   return {
     write,
+    writeLanded,
     dispose() {
       disposed = true;
     },

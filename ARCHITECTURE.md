@@ -16,8 +16,11 @@ area to the ones below it with `noRestrictedImports` (`math`, then `sdk`, then `
   page must repeat (`fairRandomInt`, `shuffled`), `fade.ts` eases a value to its target at a capped rate and turns
   round from where it got to, and `cycle.ts` places every page at the same moment of a wall-clock cycle, blends round a
   loop of stops and gives one seed for a UTC day (`dailySeed`). `timeline.ts` is a show's cues at seconds after one
-  shared start, the moment a page or a late joiner stands at and the start a record yields; `aimFilter.ts` smooths a
-  shaking laser's aim point, hard while it creeps and lightly while it sweeps. `hash.ts` hashes whole numbers and text alike on every engine and keeps a random
+  shared start, the moment a page or a late joiner stands at and the start a record yields; `sharedEvents.ts` is a shared event's
+  send-stamped record, moved onto each page's clock as it arrives, and where a page arriving mid-run or a repeating run
+  starts; `aimFilter.ts` smooths a
+  shaking laser's aim point, hard while it creeps and lightly while it sweeps. `bigNumbers.ts` names a big number by
+  its scale at three significant figures (`12.5M` or `12.5 million`), then in scientific notation. `hash.ts` hashes whole numbers and text alike on every engine and keeps a random
   state a game can save. `circles/` is deterministic 2D physics in whole fine units: `body.ts` the bodies, world and
   settings, `contacts.ts` pushing pairs apart and off the walls and the bounce and friction after, `step.ts` one fixed
   tick (growth, substeps, sleep, the merge hook over touching pairs in sweep order). A world's game rules (a battle, a
@@ -144,12 +147,13 @@ area to the ones below it with `noRestrictedImports` (`math`, then `sdk`, then `
   `src/math/messages.ts` holds so math imports nothing outside math. Words a player reads that belong to a world come
   in as parameters.
 - `checks/` is what each world runs: `biome-base.jsonc`, `style-rules.ts` (each rule a function over files),
+  `bundle-stamp.ts` (the optional report on a page bundle's build banner),
   `check-boot.mjs`, `jscpd.json`, `world-checks.yml` (a thin caller of the kit's reusable `.github/workflows/world-checks.yml`) and `world-words.json` (the genre words nothing
   that ships may use). `sdk-watch.mjs` and `sdk-watch.yml` (a thin caller of the reusable `.github/workflows/sdk-watch.yml`) compare a world's pinned creator
   SDK with the registry's newest: every SDK name the kit and the world use must survive, the docs' changes are listed,
   and each entry of `sdk-workarounds.json` (a gap the SDK leaves and how the kit or a world covers it, with search
   terms) whose terms the new docs mention is flagged as possibly solved natively. `sdk-assumptions.json` lists each
-  documented value the kit relies on with its page and words, which `scripts/sdk-shape.mjs` checks, with `bs.ts`'s
+  documented value or script behaviour the kit relies on with its file and words, which `scripts/sdk-shape.mjs` checks, with `bs.ts`'s
   shapes, against the SDK the skills are checked against.
 
 ## Rules every area keeps

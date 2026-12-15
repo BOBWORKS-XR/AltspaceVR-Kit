@@ -1,6 +1,6 @@
 ---
 name: publish-a-world
-description: "Use before building or uploading a world: Builder checklist, baked-light checks, asset uploads on altvr.app, caching, choosing the right target world, and the pre-release gate a release passes first."
+description: "Use before building or uploading a world (is it ready to upload): Builder checklist, baked-light checks, asset uploads on altvr.app, caching, choosing the right target world, and the pre-release gate a release passes first. Also a board in the world showing what's new in this version (patch notes), and telling players in the room a new version is up."
 metadata:
   category: "testing"
   sdk-checked: "4.0.45"
@@ -42,6 +42,10 @@ worlds start Private; changing who can join is done on altvr.app and is the user
   Rebuilding or recreating lights clears the marking too; rebake after.
 - Before confirming, check the selected world's ID, slug, space URL and current visibility, not only its name or what
   was true on the last upload. If the destination or visibility has changed, stop and confirm it with the creator.
+- Before a page upload, log the kit's optional `bundleStampReport("Assets/WebRoot/script.js")`
+  (`altspacevr-kit/checks/bundle-stamp`): it names a bundle without the build banner and its stamp
+  ([write-the-page-script](../write-the-page-script/SKILL.md) owns the banner). Without one, a copy of the old page a
+  player still runs from cache can't learn it is stale, keeps hosting and takes requests meant for the new one.
 - For page changes, compare the page's referenced local files with the Builder confirmation's upload list and
   review skipped files in the log. Follow [What gets uploaded](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/building-in-unity/publishing.md#what-gets-uploaded)
   for the installed SDK. A file loading in Play Mode or existing on disk is not proof the Builder will publish it.

@@ -3,8 +3,8 @@ name: test-in-play-mode
 description: "Use when testing a world in the Unity editor's Play mode: the page running in the editor, Visual Scripting graphs, scene checks (the kit's scene report, a kit rules check, accepting a finding) and what Play mode can't show. For the real app see test-in-the-app; for several players see test-multiplayer-locally."
 metadata:
   category: "testing"
-  sdk-checked: "4.0.45"
-  sdk-checked-on: "2026-12-11"
+  sdk-checked: "4.0.46"
+  sdk-checked-on: "2026-12-14"
 ---
 
 # Test in Play mode
@@ -33,7 +33,7 @@ metadata:
   are also EditMode tests, so they run unattended: in batch mode on a disposable copy of the project with the Test
   Runner's command-line options, its results file read afterwards
   ([drive-unity-with-mcp](../drive-unity-with-mcp/SKILL.md), Headless Unity). The same tests run from the open editor
-  while working.
+  while working, scoped to the area a change touched.
 - With the editor in the background, Play mode does not tick (`Time.frameCount` stays at 1) and the page never gets past
   `bs-loaded`. Turn on Run In Background once from the SDK's Setup panel (`Creator SDK > Setup`) and leave it on: it
   sticks in Player Settings (`runInBackground: 1` in `ProjectSettings.asset`), local multiplayer testing needs it too, and
@@ -115,9 +115,11 @@ metadata:
 
 - `Tools/AltspaceVR-Kit/Check this scene against the kit's rules`, or `KitRuleReport.Report()` through MCP (it returns
   the text), reads the active scene against the kit's rules: scenery past the far plane, Baked lights still needing a
-  bake, walkable mesh colliders and colliders off their role's layer, objects past Quest's per-object light limit, and
-  textures over the Builder's Android size. It is a check a creator or agent chooses to run: it changes nothing, and no
-  build, Play mode or CI waits on it.
+  bake, walkable mesh colliders and colliders off their role's layer, objects past Quest's per-object light limit,
+  textures over the Builder's Android size, and objects marked for the page as a button with no collider on a layer
+  clicks reach ([layers](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/building-in-unity/layers.md), Click). It is a check a creator or agent chooses to run: it changes nothing, and no
+  build, Play mode or CI waits on it. Like any check it only reads, and a scene too large for it to return in seconds
+  follows [drive-unity-with-mcp](../drive-unity-with-mcp/SKILL.md), Keeping the editor responsive.
 - Everything comes in one console message grouped by rule. Each rule's heading carries its id in parentheses; each
   finding names the object or asset, the measured number against the kit's, and the skill to read, ten per rule with
   the rest counted. Then come what to check in the Builder, the rules passed, and the rules it could not check and why.
@@ -133,6 +135,7 @@ metadata:
 
 The SDK's own pages are the source of truth for component fields, limits and APIs; read the page before relying on an API fact here.
 
+- [building-in-unity/layers.md](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/building-in-unity/layers.md)
 - [getting-started/testing-in-play-mode.md](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/getting-started/testing-in-play-mode.md)
 - [multiplayer/local-testing.md](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/multiplayer/local-testing.md)
 - [reference/ai-agents-mcp.md](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/reference/ai-agents-mcp.md)

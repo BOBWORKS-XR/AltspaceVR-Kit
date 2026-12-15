@@ -43,6 +43,18 @@ export const TEXT = {
     badStart: (startedAt: number): string =>
       `Show: its start (${startedAt}) isn't a time in milliseconds, so there is no moment to play from. Pass timelineStartedAt's result, built from a record whose stampedAt is Date.now() and whose leadSeconds is a number.`,
   },
+  checks: {
+    bundleMissing: (bundlePath: string): string =>
+      `Build stamp (optional report): no page bundle at ${bundlePath}, so its build stamp wasn't checked. Build the page (npm run build in page/) or pass the path of the script.js the Builder uploads.`,
+    bundleUnstamped: (name: string, firstLine: string): string =>
+      `Build stamp (optional report): ${name} starts with "${firstLine.slice(0, 60)}" rather than the kit's build banner, so a copy of this page a player still runs from cache can't tell it is stale: it keeps hosting beside the new upload and takes requests meant for it, and watchForUpdates never asks its players to rejoin. Have the world's build script write buildBanner(stamp) as the bundle's first line, with a new id and builtAt each build (docs/page-package.md, Each build knows itself), then build again.`,
+    bundleStampUnreadable: (name: string, firstLine: string): string =>
+      `Build stamp (optional report): ${name} starts with a build banner whose stamp doesn't read ("${firstLine.slice(0, 80)}"), so pages treat it as unstamped and a stale cached copy can keep hosting. A stamp needs an id of 1 to 64 characters, builtAt as a number and compatibility as a whole number: write it with buildBanner(stamp) and build again.`,
+    kitFeatureReimplemented: (lines: readonly string[]): string =>
+      `Kit features (optional suggestion): ${lines.length} line(s) do by hand what a kit feature already does (an owner check beside SetActive, a one-shot request loop that writes shared state). The feature also handles what a hand-written version usually misses: a room not yet known, a private instance's creator, a host that changes, lost or repeated presses. Tell the creator the kit has one, what it does and how it is wired (the skill named on the line says), and let them choose. A line that stays as it is takes a "kit-feature-exception: <why>" comment.\n${lines.map((line) => `  ${line}`).join("\n")}`,
+    deviceClockTiming: (lines: readonly string[]): string =>
+      `Shared clock (optional report): ${lines.length} line(s) share or schedule a time read off this device's clock (Date.now, performance.now, new Date), which can be seconds or minutes off another player's, so players fall out of step or skip the event. Pages have no shared clock: time a one-off event with the kit's shared-event record (newSharedEvent, onMyClock, runSharedEvent; write-the-page-script, Shared time), and run a loop every player sees in the scene on Sync Loop or Spline Clock Rider. A line that is right as it is takes a "shared-clock-exception: <why>" comment.\n${lines.map((line) => `  ${line}`).join("\n")}`,
+  },
   store: {
     retrying: (feature: string, path: string): string =>
       `${feature}: the server is limiting writes to "${path}" (rate_limited); the latest value waits and retries while this page may still write it. Give the connection a moment to catch up.`,
@@ -77,6 +89,8 @@ export const TEXT = {
   },
   requests: {
     choosingHost: "Requests: the room is still choosing who runs the game; this press goes to them once they're chosen.",
+    ownershipSlow: (seconds: number): string =>
+      `Requests: the app hasn't said within ${seconds} s whether this page owns the world (its room info and role token are slow or failing), so this page's own owner-only presses, while it hosts, are served as a non-owner's and refused. Rejoin the world if the owner's controls should work here.`,
     hostUnreachable: (reason: string): string => `Requests: could not reach the host (${reason}); press again in a moment.`,
     resent: (seconds: number): string =>
       `Requests: what a press asked for hasn't appeared within ${seconds} s (a lost message or a slow host), so it goes to the host again.`,
@@ -117,7 +131,8 @@ export const TEXT = {
       `Scores: the app gave this page no role token (${reason}; a guest or a space still loading gets none), so the world's server can't tell who this player is and keeps nothing for them. Sign in to SideQuest, or try again once the space has loaded.`,
     unreachable: (url: string, reason: string): string =>
       `Scores: could not reach the world's server at ${url} (${reason}; no connection, the server asleep or down, or its allowed address not this world's). Try again in a moment; if it stays, check the server is running and its WORLD_ORIGIN.`,
-    refused: (code: string, detail: string): string => `Scores: the world's server turned the request down (${code}): ${detail}`,
+    refused: (code: string, detail: string, reason: string | null): string =>
+      `Scores: the world's server turned the request down (${code}): ${detail}${reason ? ` Reason: ${reason}.` : ""}`,
     serverError: (status: number): string =>
       `Scores: the world's server answered HTTP ${status} without saying why (a crash or a proxy in front of it). Try again in a moment; if it stays, read the server's log.`,
     unreadableAnswer: (path: string): string =>
@@ -130,6 +145,7 @@ export const TEXT = {
       `Scores: a save failed on an error in the page (${reason}); later saves still go up. The error follows this line.`,
     saveFailed: "Your progress wasn't saved just now. It saves again the next time it changes, so keep playing.",
     saveOffInPlayMode: "Saving is off in Play mode; publish the world to keep progress.",
+    saveRefused: "The world didn't accept that progress, so your last save stands. Rejoin to carry on from it.",
   },
   room: {
     hostRuns: (who: string, uid: string): string => `Host: ${who} (${uid}) runs the game`,
@@ -152,6 +168,7 @@ export const TEXT = {
       `Host: ${name} (${uid}) is on a newer build of this world and has caught up with the game, so they run it and this player follows.`,
   },
   updates: {
+    kitCredit: (version: string, link: string): string => `/*! Built with AltspaceVR-Kit v${version} · ${link} */`,
     compatible: (buildId: string): string =>
       `Update: this world was updated (build ${buildId}) and the room can carry on with it, so this page plays on. A page never reloads itself, as the app would reload the whole space; rejoin the world to pick the update up.`,
     incompatible: (buildId: string): string =>
@@ -231,6 +248,12 @@ export const TEXT = {
       inputBlocking:
         "the page blocks only the controls it can, so a rider's stick, buttons, stick clicks or trigger may also do the app's own moving, turning, running, jumping, teleporting, recentring or grappling.",
       objectPlacement: "the page can't move, turn, show or hide anything in the scene.",
+      grabRelease:
+        "the page can't make a player let go of a held object, so someone who grabs a mount's steering wheel without riding it keeps hold of their own copy; it still steers nothing.",
+      clickTargets:
+        "the page can't move an object onto the UI layer or give it a collider, so an object it makes clickable takes no click.",
+      syncedOwnership:
+        "the page can't tell whether this player owns a synced object, so work it leaves to the object's owner never runs.",
       objectComponents: "the page can't reach sounds and bodies or add its own parts, so they stay silent or missing.",
       lights: "scene lights keep their built colour and brightness, so a player's light settings don't change them.",
       objectEvents: "zones, clicks and world options never reach the page.",
@@ -334,6 +357,30 @@ export const TEXT = {
   controls: {
     unknownName: (kind: string, name: string): string =>
       `Controls: the app has no ${kind} named "${name}", so that binding does nothing. Check the spelling against BS.KeyCode, BS.ButtonType and BS.HandSide on the SDK's enums page.`,
+    appDesktopKeys: {
+      M: "mute",
+      W: "walk",
+      A: "walk",
+      S: "walk",
+      D: "walk",
+      LeftShift: "run",
+      RightShift: "run",
+      Space: "jump",
+      C: "crouch",
+      X: "stand back up",
+      Tab: "teleport",
+      E: "pick up and put down",
+      G: "grab with the left hand",
+      H: "grab with the right hand",
+      R: "raise the left hand",
+      T: "raise the right hand",
+      Q: "a held object's left primary button",
+      Z: "a held object's left secondary button",
+      Alpha1: "the left trigger",
+      Alpha3: "the right trigger",
+    },
+    appKeys: (found: readonly { key: string; binding: string; appUse: string }[]): string =>
+      `Controls: ${found.map(({ key, binding, appUse }) => `"${key}" (bound to ${binding}) is the app's own desktop key for ${appUse}`).join("; ")}, so pressing it would also do that in the app, and nothing was wired. Pick another key for each, such as an arrow key, I, J, K, L, F, Return or Backspace. The app's desktop keys: https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/getting-started/testing-in-play-mode.md`,
   },
   mounts: {
     turnedDown: (want: string, mount: number, name: string): string =>
@@ -348,10 +395,42 @@ export const TEXT = {
       `Mount ${mount}: the room shows this player riding it from before this page loaded (a reload mid-ride), so the page stands them up and lets it go; ride it again to get back on.`,
     movedOff: (mount: number): string =>
       `Mount ${mount}: the player was teleported (a portal, a respawn or the seat's own exit), so they are off it and it is free again.`,
+    leftSeat: (mount: number): string =>
+      `Mount ${mount}: its graph says the rider left the seat (they jumped off, or the seat stood them up), so they are off it, the app's controls are theirs again and it is free.`,
+    oneScheme: (count: number): string =>
+      `Mounts: scheme is a list of ${count}, and one wireMounts takes one control scheme, as the controls it blocks and the keys it reads are that scheme's. Give mounts steered another way their own wireMounts (its own path, tag, graphs and bodies) with that scheme.`,
+    bodiesPerGraph: (bodies: number, graphs: number): string =>
+      `Mounts: bodies holds ${bodies} objects for ${graphs} graphs, and each mount needs its body (the root carrying its drive graph, whose Send Page Message tells the page the rider left) in the order of graphs. Find each with scene.Find or lookUp before wiring.`,
     badSendsPerSecond: (value: number): string =>
       `Mounts: sendsPerSecond is ${value}, and it must be a positive finite number of intent sends a second. Leave it out for the default of 10, or pass something like 10.`,
+    notYours: (mount: number): string =>
+      `Mount ${mount}: the world lets only certain players ride it (its mayRide option, such as whoever spawned it), and this player isn't one, so the page didn't ask. Ride a mount of your own.`,
+    neverLetOn: (mount: number): string =>
+      `Mount ${mount}: the host never let this player on (the world's mayRide may not let them ride it, or the host had not yet heard who spawned it), so the page stopped asking. Ride it again to retry.`,
+    resetting: (mount: number): string =>
+      `Mount ${mount}: the world is resetting its visit, so no ride starts until every mount is free and home; ride it once the reset ends.`,
+    notTheirs: (mount: number, name: string): string =>
+      `Mount ${mount}: the host turned down ${name}'s ride, as the world's mayRide option doesn't let them ride it (it may be someone else's).`,
     sentHome: (mount: number, seconds: number): string =>
       `Mount ${mount}: nobody has ridden it for ${seconds} s, so its graph takes it back to its home marker.`,
+    newVisit: (count: number): string =>
+      `Mounts: a new visit began (the room was empty), so all ${count} go back to their home markers and nobody rides them.`,
+    resetUnwritten: (unwritten: readonly number[]): string =>
+      `Mounts: the app turned down the free record of mount ${unwritten.join(", ")} twice during the new visit's reset, so shared state may still name the last rider and the mount may stay held until the next host's resend.`,
+    resetHostless: (seconds: number): string =>
+      `Mounts: no host settled in the room within ${seconds} s of the new visit's reset (the election is still running, or no page may host), so no free record was written and shared state may still name the last rider until a host frees it.`,
+  },
+  wheels: {
+    badShape: (problems: readonly string[]): string =>
+      `Steering wheels: the shape can't map a wheel's angle to steering, so nothing was wired. ${problems.join(" ")}`,
+    badRange: (value: number): string =>
+      `rangeDegrees is ${value}; it must be above 0 and under 180, the hinge's limit each way (135 for a wheel that turns three eighths of a turn each way).`,
+    badDeadZone: (value: number): string =>
+      `deadZoneDegrees is ${value}; it must be 0 or more and less than rangeDegrees (5 keeps a resting hand from steering).`,
+    badSteps: (value: number): string =>
+      `stepsPerUnit is ${value}; it must be a whole number above 0 (10, as the control schemes use, sends steering in tenths).`,
+    notRider: (mount: number): string =>
+      `Mount ${mount}: this player grabbed its steering wheel without riding it, so the page let go of it. Ride the mount first, then take the wheel.`,
   },
   environments: {
     badLooks: (problems: readonly string[]): string =>
@@ -439,7 +518,8 @@ export const TEXT = {
       noRules: "rules is empty; list each object with who sees it and where.",
       noName: "a rule has no name; give each rule a name, which current() and warnings use.",
       sameName: (name: string): string => `two rules are named "${name}"; give each rule its own name.`,
-      badWho: (name: string, who: string): string => `${name}'s who is "${who}"; use "owner", "roomAdmins" or "everyone".`,
+      badWho: (name: string, who: string): string =>
+        `${name}'s who is "${who}"; use "owner", "roomAdmins", "granted" or "everyone".`,
       badWhere: (name: string, where: string): string =>
         `${name}'s where holds "${where}"; use "any", or "public", "private" and "event", alone or as a list.`,
       noPlaces: (name: string): string =>

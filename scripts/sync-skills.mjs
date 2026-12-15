@@ -1,16 +1,22 @@
 #!/usr/bin/env node
-// Copies the kit's skills and world rules into a world where agents look for them; --check reports version skew instead.
+// Copies the kit's skills, world rules and skill hooks into a world where agents look for them; --check reports version skew instead, and hook answers an agent's hook.
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, globSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, globSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { wireHooks } from "./hook-agents.mjs";
+import { hookMessages } from "./hook-messages.mjs";
+import { kitStatus, placeOf, SKILL_HOMES, SKILLS_MANIFEST as MANIFEST, statusReport, UNITY_PACKAGE } from "./kit-status.mjs";
+import { kitVersion, pageRoot, runHook, skillHooksOn } from "./skill-hooks.mjs";
+import { leavesWorld } from "./world-links.mjs";
 
-const kitRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
+const kitScript = fileURLToPath(import.meta.url);
+const kitRoot = path.join(path.dirname(kitScript), "..");
 const kitSkills = path.join(kitRoot, "skills");
-// .agents/skills serves Codex, Gemini CLI, Copilot and Cursor; .claude/skills serves Claude Code.
-const SKILL_HOMES = [".agents/skills", ".claude/skills"];
-const MANIFEST = ".altspacevr-kit-skills.json";
 const RULES_HOME = ".agents/altspacevr-kit";
+const RULES_FILE = `${RULES_HOME}/RULES.md`;
+// each agent's own instruction file at the world's root, from the kit's template: AGENTS.md for most, CLAUDE.md and GEMINI.md import it
+const ENTRY_FILES = ["AGENTS.md", "CLAUDE.md", "GEMINI.md"];
 const SDK_DOCS_BASE = "https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/";
 const SDK_DOCS_LOCAL = "Library/PackageCache/com.sidequest.creator-sdk@*/Docs";
 const SDK_PACKAGE = JSON.parse(readFileSync(path.join(kitRoot, "checks", "sdk-source.json"), "utf8")).package;
@@ -29,14 +35,6 @@ function worldRoot() {
     console.error("No world to sync into: run this inside the world's git checkout, or pass --to <world folder>.");
     process.exit(1);
   }
-}
-
-// the sync deletes and writes inside each home, so one linked out of the world would have it do so elsewhere
-function leavesWorld(root, home) {
-  let probe = home;
-  while (!existsSync(probe)) probe = path.dirname(probe);
-  const inside = path.relative(realpathSync(root), realpathSync(probe));
-  return inside.startsWith("..") || path.isAbsolute(inside);
 }
 
 function syncedManifest(home) {
@@ -145,6 +143,23 @@ function syncRules(root) {
   writeFileSync(path.join(home, ".gitignore"), "*\n");
 }
 
+// A world without an agent's entry file gets the template's; a world's own is never touched, only named when it points nowhere.
+function addEntryFiles(root) {
+  const added = [];
+  const unpointed = [];
+  for (const name of ENTRY_FILES) {
+    const file = path.join(root, name);
+    if (!lstatSync(file, { throwIfNoEntry: false })) {
+      writeFileSync(file, readFileSync(path.join(kitRoot, "template", name), "utf8"));
+      added.push(name);
+      continue;
+    }
+    const text = readFileSync(file, "utf8");
+    if (!text.includes(RULES_FILE) && (name === "AGENTS.md" || !text.includes("AGENTS.md"))) unpointed.push(name);
+  }
+  return { added, unpointed };
+}
+
 function checkHome(root, home, version, names, docsRoot) {
   const folder = path.join(root, home);
   if (existsSync(folder) && leavesWorld(root, folder)) return `${home} links outside the world`;
@@ -178,7 +193,7 @@ function checkInstall(root, version, names) {
   const manifest = packageManifest(root);
   const docsRoot = installedDocs(root, manifest);
   const homes = SKILL_HOMES.map((home) => checkHome(root, home, version, names, docsRoot)).filter(Boolean);
-  const ref = manifest?.dependencies?.["com.altspacevr-kit.creator-tools"];
+  const ref = manifest?.dependencies?.[UNITY_PACKAGE];
   const unity = typeof ref === "string" ? UNITY_PIN.exec(ref)?.[1] : undefined;
   const skew = [
     homes.length && `${homes.join("; ")}; review any local edits, then run npx --no -- altspacevr-kit-skills in page/`,
@@ -197,14 +212,19 @@ function checkInstall(root, version, names) {
   process.exit(1);
 }
 
-const names = readdirSync(kitSkills, { withFileTypes: true })
-  .filter((entry) => entry.isDirectory())
-  .map((entry) => entry.name)
-  .sort();
-const { version } = JSON.parse(readFileSync(path.join(kitRoot, "package.json"), "utf8"));
-const root = worldRoot();
-if (process.argv.includes("--check")) checkInstall(root, version, names);
-else {
+function syncHooks(root) {
+  const enabled = skillHooksOn(pageRoot(root));
+  let touched;
+  try {
+    touched = wireHooks(root, kitScript, enabled);
+  } catch (error) {
+    console.error(error.message);
+    process.exit(1);
+  }
+  console.log(enabled ? hookMessages.wired(touched) : hookMessages.unwired(touched));
+}
+
+function syncWorld(root, names, version) {
   const docsRoot = installedDocs(root, packageManifest(root));
   const homes = SKILL_HOMES.map((home) => path.join(root, home));
   const linkedOut = [...homes, path.join(root, RULES_HOME)].filter((home) => leavesWorld(root, home));
@@ -221,6 +241,35 @@ else {
   if (clashes.length > 0) process.exit(1);
   for (const home of homes) syncInto(home, names, version, docsRoot);
   syncRules(root);
+  const { added, unpointed } = addEntryFiles(root);
   const docs = docsRoot ? ", linked to the installed SDK's docs" : "";
   console.log(`Synced ${names.length} skills and the world rules from AltspaceVR-Kit ${version}${docs}.`);
+  if (added.length > 0) console.log(`Added ${added.join(", ")} from the kit's template, pointing agents at ${RULES_FILE}.`);
+  if (unpointed.length > 0)
+    console.log(
+      `${unpointed.join(", ")}: no mention of ${RULES_FILE}, so an agent reading only that file misses the kit's rules ` +
+        `and skill index. Add a line telling agents to read ${RULES_FILE} (CLAUDE.md and GEMINI.md can import it with @${RULES_FILE}).`,
+    );
+  syncHooks(root);
+  console.log(hookMessages.restart(root));
+}
+
+function printStatus(root) {
+  const version = kitVersion();
+  const status = kitStatus(placeOf(root), version, { hooksOn: skillHooksOn(pageRoot(root)) });
+  console.log(statusReport(version, status));
+  if (status.problems.length > 0) process.exit(1);
+}
+
+if (process.argv[2] === "hook") process.stdout.write(await runHook(process.argv[3], readFileSync(0, "utf8")));
+else if (process.argv[2] === "status") printStatus(worldRoot());
+else {
+  const names = readdirSync(kitSkills, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort();
+  const { version } = JSON.parse(readFileSync(path.join(kitRoot, "package.json"), "utf8"));
+  const root = worldRoot();
+  if (process.argv.includes("--check")) checkInstall(root, version, names);
+  else syncWorld(root, names, version);
 }

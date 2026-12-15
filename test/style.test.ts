@@ -6,10 +6,13 @@ import { describe, it } from "node:test";
 import genre from "../checks/world-words.json" with { type: "json" };
 import {
   constructsUi,
+  deviceClockTiming,
   filesUnder,
   importsOutside,
   jsDocBlocks,
+  kitFeatureReport,
   moduleScopeMutables,
+  reimplementsKitFeature,
   sentences,
   singleLetterNames,
   stackedComments,
@@ -56,9 +59,22 @@ describe("comment rules", () => {
 describe("code rules", () => {
   it("has no module-scope let or var in src or checks", () => assert.deepEqual(moduleScopeMutables(kitRoot, sourceFiles), []));
   it("has no single-letter names outside for loops", () => assert.deepEqual(singleLetterNames(kitRoot, checkedFiles), []));
+
+  it("leaves a declared const's name to the SDK it types, never one given a value", (context) => {
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), "kit-names-"));
+    context.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+    const file = path.join(folder, "names.ts");
+    fs.writeFileSync(
+      file,
+      ["const L: {", "const T: () => void;", "const a: number = 1;", "const b = (x: number) => x;"].join("\n"),
+    );
+    assert.deepEqual(singleLetterNames(folder, [file]), ["names.ts:3", "names.ts:4"]);
+  });
 });
 
 describe("sdk rules", () => {
+  it("shares no time read off a device clock", () => assert.deepEqual(deviceClockTiming(kitRoot, under("src", [".ts"])), []));
+  it("hand-rolls no kit feature", () => assert.deepEqual(reimplementsKitFeature(kitRoot, under("src", [".ts"])), []));
   it("watches transforms only through watchTransform", () =>
     assert.deepEqual(
       watchesTransformDirectly(
@@ -100,6 +116,52 @@ describe("ui rules", () => {
       ].join("\n"),
     );
     assert.deepEqual(constructsUi(folder, [file]), ["view.ts:1", "view.ts:6"]);
+  });
+});
+
+describe("kit feature report", () => {
+  const page = (context: { after: (done: () => void) => void }, lines: readonly string[]): [string, string] => {
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), "kit-feature-"));
+    context.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+    const file = path.join(folder, "page.ts");
+    fs.writeFileSync(file, lines.join("\n"));
+    return [folder, file];
+  };
+
+  it("names an owner check beside SetActive and a hand-rolled request loop, with the feature and skill", (context) => {
+    const [folder, file] = page(context, [
+      "const room = await scene.GetRoomInfo();",
+      "if (room.world.isOwner) {",
+      "  adminPanel.SetActive(true);",
+      "}",
+      'scene.On("one-shot", (event) => {',
+      '  if (event.detail.data.request) void scene.SpaceStateSet("door", true);',
+      "});",
+      "void scene.OneShot({ request: true });",
+    ]);
+    assert.deepEqual(reimplementsKitFeature(folder, [file]), [
+      "page.ts:2: the kit has wireVisibility (altspacevr-kit/features) for this; see skill share-state-and-sessions",
+      "page.ts:5: the kit has wireRequests (altspacevr-kit/net) for this; see skill share-state-and-sessions",
+    ]);
+    assert.match(
+      kitFeatureReport(folder, [file]),
+      /^Kit features \(optional suggestion\): 2 line[\s\S]*page\.ts:5: the kit has wireRequests/,
+    );
+  });
+
+  it("stays quiet where the page uses the feature, the check is far from SetActive, or a comment says why", (context) => {
+    const [folder, file] = page(context, [
+      "const visibility = await wireVisibility(scene, rules);",
+      "if (room.world.isOwner) adminPanel.SetActive(true);",
+    ]);
+    const [, apart] = page(context, ["const owner = room.world.isOwner;", "", "", "", "", "", "door.SetActive(open);"]);
+    const [, excused] = page(context, [
+      "// kit-feature-exception: the owner's own debug cube, shown in Play mode only",
+      "debugCube.SetActive(isOwner);",
+      'scene.On("one-shot", (event) => log(event));',
+    ]);
+    assert.deepEqual(reimplementsKitFeature(folder, [file, apart, excused]), []);
+    assert.equal(kitFeatureReport(folder, [file]), "");
   });
 });
 

@@ -1,6 +1,6 @@
 ---
 name: find-visual-glitches
-description: "Use when checking a scene for z-fighting, flicker or ground the player can see through, or comparing views against stored visual baselines after a change (an optimization, a rebake, a regenerated area)."
+description: "Use when checking a scene for z-fighting (surfaces that flicker where they overlap), flicker or ground the player can see through, or comparing views against stored visual baselines after a change (an optimization, a rebake, a regenerated area)."
 metadata:
   category: "performance"
   sdk-checked: "4.0.44"
@@ -8,6 +8,9 @@ metadata:
 ---
 
 # Find visual glitches
+
+Every scan here reads what the scene already holds, one region at a time, and a scan over a whole scene runs as a
+time-sliced job ([drive-unity-with-mcp](../drive-unity-with-mcp/SKILL.md), Keeping the editor responsive).
 
 ## Z-fighting detection
 
