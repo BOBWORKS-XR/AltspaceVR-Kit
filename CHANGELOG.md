@@ -23,6 +23,10 @@ tag. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 - Play-mode guidance adds a movement playground and sends vehicle feel testing to the app.
 - Skill hooks recognise the new lesson prompts, with matching routing tests.
 
+### Fixed
+
+- Generator Undo and Adopt rebuild and verify the chosen result; excluded objects survive root rebuilds and interrupted runs, with fingerprint checks on return.
+
 ## [0.67.0] - 2026-12-16
 
 ### Added
