@@ -6,6 +6,8 @@ tag. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 
 ## [Unreleased]
 
+## [0.66.0] - 2026-12-16
+
 ### Added
 
 - `buildPage(options)` in `altspacevr-kit/build`, a world's whole `page/build.mjs`: esbuild with the worlds' defaults
@@ -14,6 +16,11 @@ tag. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
   player log's errors read as written, and minifies only past `minifyAboveBytes` (512 KiB unless a world sets its
   own). esbuild is an optional peer dependency: a world that builds already has it. `write-the-page-script` and
   `docs/page-package.md` (The build script) explain it.
+
+### Fixed
+
+- The kit's credit line in a built page script is plain ASCII, so a host serving it without a charset shows it as
+  written rather than as mojibake.
 
 ## [0.65.0] - 2026-12-15
 
