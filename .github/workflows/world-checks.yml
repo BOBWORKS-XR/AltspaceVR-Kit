@@ -8,6 +8,10 @@ on:
         description: The world's page folder
         type: string
         default: page
+      check:
+        description: The page's npm script the kit runs last; a world whose full check needs other tools runs those in its own job
+        type: string
+        default: check
 
 permissions:
   contents: read
@@ -29,6 +33,8 @@ jobs:
           cache: npm
           cache-dependency-path: ${{ inputs.page }}/package-lock.json
       - run: npm ci
+      - run: node node_modules/altspacevr-kit/checks/check-page-attributes.mjs ..
+      - run: node node_modules/altspacevr-kit/checks/check-world-build.mjs ..
       - run: npx --no -- altspacevr-kit-skills
       - run: npx --no -- altspacevr-kit-skills --check
-      - run: npm run check
+      - run: npm run ${{ inputs.check }}
