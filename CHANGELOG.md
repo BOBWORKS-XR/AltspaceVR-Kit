@@ -17,6 +17,7 @@ tag. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 
 ### Changed
 
+- The kit's status line names a newer kit release on every session start and status run until the pin moves, and the status command checks for one too.
 - Inventory objects play a sound when pressed and particles when they hit something from their graph, within the safety-level limits.
 - Skills follow SDK 4.0.47: Gaussian splats ship in the world's bundle through the SDK's component, VFX Graph effects for worlds on PC and Quest 3, and neither on inventory objects.
 - An object reads as glowing on Quest from an emissive material together with an additive gradient quad behind it on a billboard.
