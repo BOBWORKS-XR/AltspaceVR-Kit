@@ -6,6 +6,10 @@ tag. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 
 ## [Unreleased]
 
+### Added
+
+- `make-a-landing-page`, a skill for the page a world's link shows in a browser: hidden inside the app, link previews, a header music player and a picture gallery.
+
 ### Changed
 
 - Sound guidance covers an audio visualiser: a graph reads the spectrum, drives one object per band and avoids the overlay and empty-input sum traps.
