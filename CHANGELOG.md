@@ -40,6 +40,12 @@ tag. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 - In Claude Code the kit's hooks keep guarding the world the session started in after a command changes folder; a session
   started outside any world has the world of its current folder guarded.
 - The page build's `--verify` passes in a checkout that turned the page's line ends into CRLF.
+- `GeneratorLedger` asks again when an object is edited by hand between the creator's choice and the rerun, instead of
+  clearing the new edit.
+- A reimport of the lightmaps doesn't count as a bake, so moved objects stay reported as stale until the scene is baked.
+  Opening a baked scene rewrites the hashes in its `ProjectSettings/AltspaceVRKitBakes/` record once; commit that file.
+- `PlacementCheck.Hung` passes a piece whose point lies exactly on its support.
+- The console audit reads a log with thousands of lines without stacks in seconds.
 
 ## [0.71.0] - 2026-12-20
 
