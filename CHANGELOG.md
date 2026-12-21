@@ -28,6 +28,14 @@ tag. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 - The score server deals past a dealer's sixteenth hand in twelve hours by dropping that dealer's oldest deal, instead of refusing with `too-many-deals`, which is gone.
 - A table state that carries a deal with no sealed seat reads as no seats, instead of making the whole table unreadable.
 - A forged opening at showdown breaks only the seat that shows it, not the honest seat whose items it names.
+- `ownsWorld` waits for the room to be joined, so the owner's controls no longer stay hidden when a page asks while the space loads.
+- A rider can get off one mount and straight onto another.
+- A quick click on two mounts no longer leaves the first one held by a player who isn't on it.
+- A click on a busy arcade machine no longer blocks the next claim for half a minute; the page logs that the machine is in use.
+- Every page follows the host's muted sound groups again after someone writes a record with a higher serial.
+- Several sound groups muted or unmuted at once all change, instead of only the first.
+- A world's `onEffect` that throws no longer stops the environment's later switches and effects; the page warns and goes on.
+- The two-deck music player keeps playing past one broken track instead of stopping the whole playlist.
 
 ## [0.71.0] - 2026-12-20
 

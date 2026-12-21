@@ -110,7 +110,8 @@ channel whose handler decides by `fromAdmin` sets `needsAdmin: true`: the host's
 (as a non-owner's once they would otherwise expire) and are served with its answer, so an owner-only check holds for
 the host as for anyone. A channel passing `ownership` gets that promise's answer instead, `false` until it resolves. Any
 other channel serves the host's own press at once with `fromAdmin` null, for its handler to judge the host itself. `isSpaceAdmin` comes from each player's own app, so it decides only what a page
-shows. A space still loading refuses the role token, so `ownsWorld` asks again for up to a minute before it answers no.
+shows. A space still loading names no room and refuses the role token, so `ownsWorld` asks again for up to a minute
+before it answers no.
 
 Lookups hand every caller the same object for a name, and the SDK keeps one transform watch per object, so a page watches
 through `watchTransform(object, properties, handler)`, which shares it and returns a stop for that handler alone; the
@@ -469,8 +470,8 @@ unknown ones advance when the native stream stops. The default order has no worl
 `wireSoundGroups(scene, store, room, { path, tag, groups, mayChange, ownership, changed })` keeps a mute record
 through the host's guard and authenticates owner requests using the existing request channel. `mayChange(uid, owner)`
 is the world's permission rule, called on the host. `view().mayAsk` drives local controls, `setMuted(name, value)`
-requests a change, `muted(name)` reads it, and `changed(mutedNames)` restores the world's sound bindings on every
-page, including late joiners. `dispose()` stops requests and resends. For owner/moderator-only settings with no custom
+requests a change (several at once go to the host in turn, the last wish for each group), `muted(name)` reads it,
+and `changed(mutedNames)` restores the world's sound bindings on every page, including late joiners. `dispose()` stops requests and resends. For owner/moderator-only settings with no custom
 host policy, use native protected state as the skill describes. This is room mute; personal preferences remain in
 `savedChoices`.
 
