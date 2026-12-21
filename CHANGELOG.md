@@ -36,6 +36,10 @@ tag. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 - Several sound groups muted or unmuted at once all change, instead of only the first.
 - A world's `onEffect` that throws no longer stops the environment's later switches and effects; the page warns and goes on.
 - The two-deck music player keeps playing past one broken track instead of stopping the whole playlist.
+- The baker guard also refuses Unity's baker started through the MCP server's graphics tool or named after `-executeMethod` on the command line.
+- In Claude Code the kit's hooks keep guarding the world the session started in after a command changes folder; a session
+  started outside any world has the world of its current folder guarded.
+- The page build's `--verify` passes in a checkout that turned the page's line ends into CRLF.
 
 ## [0.71.0] - 2026-12-20
 
