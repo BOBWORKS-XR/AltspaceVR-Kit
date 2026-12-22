@@ -41,6 +41,10 @@
       "description": "Use when a world takes photos or recordings of players, offers a photo spot or photo booth, or shows players' photos on a wall, board or gallery (a photo board, a hall of fame): the SDK's photo and recording calls and its Photo Wall."
     },
     {
+      "name": "check-custom-avatars",
+      "description": "Use when checking a wearable custom avatar prefab before upload. Also when the Avatars tab is missing, Builder suggests a pickup collider, gaze or blinking looks wrong, accessories differ between variants, or another player can't see my avatar, hat or effects."
+    },
+    {
       "name": "configure-world-settings",
       "description": "Use when a world needs settings that live on altvr.app rather than in Unity or the page: zones, player physics (how high players jump, how fast they walk, gravity), ice players slide on, whether scripts may move players, and anti-cheat for signed changes (stop players cheating by changing values)."
     },
@@ -293,6 +297,14 @@
     {
       "ask": "a wall that shows players' photos",
       "skill": "capture-photos-and-recordings"
+    },
+    {
+      "ask": "the Avatars tab is missing in Builder",
+      "skill": "check-custom-avatars"
+    },
+    {
+      "ask": "another player can't see my custom avatar",
+      "skill": "check-custom-avatars"
     },
     {
       "ask": "change how high players jump and how fast they walk",
