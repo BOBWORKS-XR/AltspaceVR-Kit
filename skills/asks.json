@@ -47,6 +47,10 @@
     { "ask": "a photo booth" },
     { "ask": "a wall that shows players' photos" }
   ],
+  "check-custom-avatars": [
+    { "ask": "the Avatars tab is missing in Builder" },
+    { "ask": "another player can't see my custom avatar" }
+  ],
   "configure-world-settings": [
     { "ask": "change how high players jump and how fast they walk" },
     { "ask": "stop players cheating by changing values" },
