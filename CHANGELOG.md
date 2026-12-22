@@ -13,6 +13,7 @@ tag. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 
 ### Changed
 
+- Sound guidance sets comfortable starting volumes for ambience, music, effects and voice lines, adjusted by each clip's loudness, and offers an optional sound panel where each player sets their own levels; the pre-release gate checks the volumes.
 - The seats guidance names how a seat forces its own pose on everyone over a player's saved pose, and an ask finds it.
 - A radial world button with its own icon is a World Option placed in the scene, its press sent on to the page's code.
 - Lighting guidance covers reflection probes in depth: a baked box probe in the centre of each room with its box on the walls, floor and ceiling, resolution and capture settings by room, and outdoor probes with or without box projection.
