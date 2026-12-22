@@ -9,9 +9,24 @@ metadata:
 
 # Drive Unity with MCP
 
-Use the creator's working Unity bridge. Verify the project and open scene with a read-only call before editing. A
-connected server is not proof it points at this editor. Do not silently change which project a shared bridge targets
-or add another bridge.
+For package or component questions, [check the installed SDK](../stay-current-with-the-sdk/SKILL.md) in the
+requested folder. Even for an unregistered copy, use files or a read-only lookup scoped to that folder. No
+need to register it or change the shared selection.
+
+## Before a live call
+
+- **Which editor?** A registered project, the selected project and the editor answering now can differ. Check the
+  selection first. Use read-only calls to match the full project path and editor instance, then check the open
+  scene path and unsaved changes. Recheck after reconnecting. Stop at the first mismatch or ambiguity and ask the
+  creator to confirm the intended editor. Don't redirect a shared bridge or save someone else's work.
+- **Which operation?** Read the connected session's tool list and input schemas. Check for side effects: a
+  validator that imports or refreshes assets isn't a read-only lookup. If the bridge or operation is missing,
+  give the creator the smallest manual step and expected result. Report it as not tested until checked.
+- **Which object?** If a search misses, check snapshot age, filters, depth and truncation. Read the exact parent
+  again. Before changing a reference, match the owner, field type and target identity, not just a display name.
+  Distinguish a scene object from an asset or a literal value.
+
+Use the creator's working bridge. Don't add another or change client settings to fill a gap.
 
 - **MCP for Unity (CoplayDev):** use its installed skill and tool list. CoplayDev-specific recipes using `execute_code`
   require that capability.
@@ -20,13 +35,14 @@ or add another bridge.
   tool list linked from the [provider README](https://github.com/BOBWORKS-XR/CREATOR-WORKS-UNITY-MCP#documentation)
   and confirm which tools the connected version and profile expose.
 
-Creator Works does not expose a general editor C# execution tool. For C#-only steps, use an existing reviewed editor
+Don't assume arbitrary C# execution is available. For C#-only steps, use an existing reviewed editor
 command if appropriate, ask the creator to do the step in Unity, or mark it untested. Do not substitute an unrelated
 tool, patch serialized scene data, or switch the bridge without asking. The app's player MCP is separate from both
 editor bridges; use [test-in-the-app](../test-in-the-app/SKILL.md) for a running Altspace world.
 
-After changing editor scripts, verify successful compilation and check the Console before invoking a menu command; an
-idle editor alone does not establish that it loaded the new code.
+After changing editor scripts, verify successful compilation and check the Console before invoking a menu command;
+an idle editor alone does not establish that it loaded the new code. Check the command's expected output and fresh
+errors for this run. Dispatch alone doesn't show it finished.
 
 If the intended project is closed, let the creator open it for live checks, or use an existing reviewed batch
 validator on a disposable copy. Do not send live calls to a different open project. For a batch check, report
@@ -61,7 +77,8 @@ the log before restarting after a build.
 
 ## Save batches
 
-- Commit before each batch of edits: git is the safety net, since Undo can merge several operations into one group.
+- Start each batch from a recoverable baseline. Commit with approval, keeping unrelated edits separate, since
+  Undo can merge several operations into one group.
   Scripted edits still record Undo (`Undo.RecordObject`, `Undo.RegisterCreatedObjectUndo`, and on a prefab instance also
   `PrefabUtility.RecordPrefabInstancePropertyModifications`), or they can't be undone at all
   ([Undo](https://docs.unity3d.com/ScriptReference/Undo.html)).
@@ -73,7 +90,8 @@ the log before restarting after a build.
   missing component unreplaced ([Unity Object](https://docs.unity3d.com/ScriptReference/Object.html)).
 - Work in small batches and check each one before the next: read the transforms back, read the console, take
   screenshots from fixed eye-height cameras inside the space, and run the area's checks. Bake once per batch, after the
-  edits settle and once the creator agrees.
+  edits settle and once the creator agrees. To check persistence, save only the intended scene or asset with
+  permission and verify the change after a safe reopen.
 
 ## Keeping the editor responsive
 
@@ -86,11 +104,13 @@ no progress bar, so a stuck call looks like a quiet editor.
   `Scene.isDirty` are the same after it as before. Temporary probe objects it adds are removed in a `finally`, as below.
   A check that temporarily flips a model import's `isReadable` restores the original value and reimports in `finally`,
   even on failure; checking must not leave an import-setting diff.
-- **One call at a time, each finishing in seconds.** Never send a call while one is pending: it queues behind the stuck
-  one. After a call times out, send nothing more, since it may still finish. Wait, confirm the editor answers with one
-  cheap read (a single object's name), then check whether the timed-out change applied before anything else: with
-  Creator Works, the original command's status from its returned identifiers; otherwise the affected state. Retry only
-  what did not apply.
+- **One editor call at a time, each finishing in seconds.** A timeout isn't cancellation. While the call may
+  still be pending, don't queue another editor command, even a read. Use the original command's identifiers to
+  check status only if that sends no new work to Unity. Otherwise wait for a completion signal or ask the creator
+  to check the editor for progress or a blocking dialog.
+- **Before retrying**, establish that the original operation ended. Recheck the target, then compare the affected
+  state with the baseline using a fresh read. A failed command may have applied part of the change. Retry only
+  the part proven not to have applied. If completion or effects are unclear, report them as unknown and stop.
 - **Long work never runs as one call.** A short call registers a resumable job on `EditorApplication.update` that does
   a bounded step per tick (about 5 ms, not yet proven) and keeps its cursor even inside a large vertex loop, so the next
   tick resumes where it stopped. It starts, reports and cancels through
@@ -124,8 +144,9 @@ no progress bar, so a stuck call looks like a quiet editor.
   several minutes; run it in the background.
 - **The interactive editor is started by the user** (Hub or shortcut), never from the agent's shell: an editor launched
   there can't bake ([light-a-world](../light-a-world/SKILL.md), Settings live in code, has the diagnosis).
-- **Setup checklist**: `BS.SDKEditor.Setup.ProjectSetup.FixAll()` / `.Evaluate(check)` are public, so they run from
-  `execute_code` in the open editor, or headless from a throwaway editor script via `-executeMethod` on a disposable copy.
+- **Setup checklist**: review findings against the [installed SDK](../stay-current-with-the-sdk/SKILL.md) and its
+  [installation guide](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/getting-started/installation.md).
+  Check the installed implementation before calling it from code. Applying fixes isn't a read-only check.
 - **Build checklist from code** ([publish-a-world](../publish-a-world/SKILL.md) links the SDK checklist): run it after any scene
   change instead of waiting for the Builder.
 - **Edit the scene only outside Play mode**: changes made while playing are thrown away on stop.
@@ -140,10 +161,9 @@ no progress bar, so a stuck call looks like a quiet editor.
   input), lose a default set from code when the graph is loaded, so the node throws a missing-input error every frame
   or a list silently holds nulls. Feed those constants from an Invoke node (`Mathf.Min(x, cap)`,
   `String.Concat(text, "")`), whose parameters keep their defaults; ports the SDK's own nodes define keep theirs.
-- **No MCP? Let the editor run what you write**: an `[InitializeOnLoad]` builder that rebuilds its prefab when its
-  version number goes up runs on the next compile, and an editor script that polls for a request file (every few
-  seconds, no focus needed) can refresh the asset database and render the prefab with `PreviewRenderUtility` to PNGs
-  plus a short report, so an agent checks a change without the creator. Never let anything throw between
+- **Prefab previews without MCP**: the creator can inspect the prefab in Unity. For repeat checks on a disposable
+  copy, a reviewed editor command can render it with `PreviewRenderUtility` to PNGs plus a short report. Keep
+  rebuilding the prefab separate from checking it. Never let anything throw between
   `BeginStaticPreview` and `EndStaticPreview`: an exception there crashed the editor.
 - **Revert what the open editor has loaded only through the editor, or with it closed**: a `git checkout` of the occlusion
   data, a scene or imported assets makes Unity reload them on its next refresh, mid-frame, and occlusion data swapped
@@ -168,10 +188,9 @@ no progress bar, so a stuck call looks like a quiet editor.
 
 ## UnityMCP (MCP for Unity)
 
-- `com.coplaydev.unity-mcp`, pinned to a tag in the manifest; only works while the world's project is open in the editor,
-  which auto-starts its HTTP server on `127.0.0.1:8080`. Use the `unity-mcp-skill` skill. Telemetry is off via its pref.
-- **`execute_code` runs synchronously on Unity's main thread**, and the server's timeout (30 s per command by default
-  over HTTP, read in the [server's source](https://github.com/CoplayDev/unity-mcp)) can't preempt it: a runaway loop
+- Check the installed version, transport and available tools against the
+  [provider's guide](https://github.com/CoplayDev/unity-mcp). Don't assume a default port or automatic start.
+- **Keep `execute_code` short.** Don't rely on a server timeout to interrupt code on Unity's main thread: a runaway loop
   hangs the editor until it is killed. Never iterate a Transform while adding children to it (snapshot
   `foreach (Transform c in t)` into a list first). Use it directly for short steps; long work follows Keeping the editor
   responsive. `run_tests` with `get_test_job` is already a job you start and poll, and a world's own long tool is a
@@ -187,8 +206,8 @@ no progress bar, so a stuck call looks like a quiet editor.
 - EditMode tests (`run_tests`) start in an unsaved untitled scene the runner swaps in, and it restores the user's scenes
   afterwards: a test opens its own scene with `NewSceneMode.Single`, since an additive `NewScene` beside the untitled one
   throws before any test runs.
-- The kit's own tests (`AltspaceVRKit.Editor.Tests`) run only once the world lists the package as testable: install
-  Unity Test Framework, merge `"testables": ["com.altspacevr-kit.creator-tools"]` into the world's
+- The kit's own tests (`AltspaceVRKit.Editor.Tests`) run only once the world lists the package as testable. With
+  approval, install Unity Test Framework if missing, merge `"testables": ["com.altspacevr-kit.creator-tools"]` into the world's
   `Packages/manifest.json`, then run them in Test Runner's EditMode tab or through `run_tests`
   ([package test setup](https://docs.unity.com/en-us/engine/6000.0/manual/packages-list/cus-pkg-development/cus-tests)).
   Without it the runner finds no kit tests and reports nothing run, not a pass.
@@ -210,4 +229,5 @@ no progress bar, so a stuck call looks like a quiet editor.
 
 The SDK's own pages are the source of truth for component fields, limits and APIs; read the page before relying on an API fact here.
 
+- [getting-started/installation.md](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/getting-started/installation.md)
 - [getting-started/testing-in-play-mode.md](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/getting-started/testing-in-play-mode.md)

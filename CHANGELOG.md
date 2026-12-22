@@ -8,10 +8,12 @@ tag. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 
 ### Added
 
+- Trace a Visual Scripting event from the button to the object it changes, and check the graph's ports before rewiring.
 - `BS.Scene` declares `OpenGroup`, `OpenWorld` and `OpenEvent`, and the page-script skill opens the app's own group, world or event page from a player's press.
 
 ### Changed
 
+- The SDK and bridge guides check which project and package copy are in use. Testing guides separate what worked in the Editor, the build and each player's app.
 - The seats guidance names how a seat forces its own pose on everyone over a player's saved pose, and an ask finds it.
 - A radial world button with its own icon is a World Option placed in the scene, its press sent on to the page's code.
 - Lighting guidance covers reflection probes in depth: a baked box probe in the centre of each room with its box on the walls, floor and ceiling, resolution and capture settings by room, and outdoor probes with or without box projection.

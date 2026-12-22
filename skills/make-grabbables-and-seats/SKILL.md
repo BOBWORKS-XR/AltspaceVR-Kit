@@ -12,7 +12,10 @@ metadata:
 ## Grabbables
 
 - Anything a player can grab also takes a distance pull (distance grab, `EnableForceGrab`, is on by default, but a `BS.BSSettings` built in a page script starts with it false, so set it there; settings saved on altvr.app override both, and each player can turn it off in Controls): players expect to pull an object to their hand from afar almost
-  everywhere. Switch it off only for one object with a reason (a mounted weapon that must stay on its mount). A distance grab changes a synced object's owner the way a hand grab does (`takeOwnershipOnGrab` is on by default). If a first pull from a player who never held the object fails, make that player the owner as the interaction starts.
+  everywhere. Switch it off only for one object with a reason (a mounted weapon that must stay on its mount).
+- If a first pull fails, have a player who's never held the prop try a distance pull, then a hand grab. Compare
+  who holds, owns and moves the prop on [both clients](../test-multiplayer-locally/SKILL.md) before changing
+  [ownership](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/multiplayer/overview.md#synced-objects).
 - Physics hands collide with the Grabbable layer and get stuck between and under solid colliders. Grabbables packed close
   together (chess pieces) get trigger colliders: the app's grab scan and the desktop grab ray both include triggers. A body
   with only trigger colliders needs its centre of mass and inertia set by hand.
@@ -112,9 +115,14 @@ takes them out of the wall's collisions ([layers](https://github.com/SideQuestVR
 
 ## Seats
 
-The SDK's Seat prefab; see [place-furniture-and-props](../place-furniture-and-props/SKILL.md) for placement. Sitting does not always report a teleport, so a seat's
-click counts as sitting and with Use Exit Position on, the teleport to its exit as standing up.
+Use the SDK's [Seat prefab](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/building-in-unity/seats.md);
+see [place-furniture-and-props](../place-furniture-and-props/SKILL.md) for placement.
 
+- If the Builder finds nothing to click, check how the rider boards. For click-to-sit, trace the
+  [pointer hit](../test-in-play-mode/SKILL.md). For scripted boarding, test the actual control and its assigned
+  seat instead of adding a second way in. A click is a request, not proof of sitting.
+- Check the intended seat's occupant, the rider's pose and view, then stand and check that the seat is free
+  and the rider's feet land clear. Board another seat and verify only that one is held.
 - When making a seat, ask the creator whether it should have a custom pose for everyone or let each player sit in their
   own saved pose. A custom pose is authored on the seat (posed in the Scene, a preset or a looping seated animation)
   and forced over the player's own with **Personal Pose** set to **Use Seat Pose**
@@ -143,8 +151,8 @@ wobbles, and pays a bridge round trip for every force.
   ends ride up over a kerb, a step or a lip in the ground, where a box's front edge catches and stops the mount dead.
 - The seat is the SDK's, a child of the body, so the rider becomes the body's owner and their own physics drives it.
   Give the seat no click collider of its own: clicking it would seat a player the lock never granted, so the drive
-  graph sits and stands the rider instead. The SDK's build checklist then warns that the seat has nothing to click;
-  for a mount seat that is expected, so leave it. Turn Unseat On Move and Unseat On Jump off (the stick and the jump button
+  graph sits and stands the rider instead. Test that route as under Seats above.
+  Turn Unseat On Move and Unseat On Jump off (the stick and the jump button
   are the controls now), put the exit point beside the mount clear of its colliders, and keep the view upright unless
   the mount banks ([seats](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/building-in-unity/seats.md)).
 - A click target is a child collider on the clickable layer; the page hears its `click` and calls `mounts.ride(i)`.
