@@ -16,12 +16,15 @@ moderators) and how it differs from the live servers are in the SDK's `multiplay
 
 ## Kit notes
 
-- Follow [local testing](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/multiplayer/local-testing.md)
-  for setup and [test-in-play-mode](../test-in-play-mode/SKILL.md) for temporary settings. Save before Play.
-  Check that distinct players see each other in the same room and compare the loaded scene and script revisions
-  before testing ownership. If they differ, resolve the mismatch first.
-- Drive each player by hand or through a bridge that can target it. Record the actor and each observer's result
-  from their own Game view or console. One player's log can't stand in for another's.
+- Install Multiplayer Play Mode, with Run In Background on as
+  [test-in-play-mode](../test-in-play-mode/SKILL.md) says.
+- The other players load the scene from disk: save before pressing Play, and wait until every player's editor shows the
+  scene.
+- An agent drives the main editor through the Unity MCP ([drive-unity-with-mcp](../drive-unity-with-mcp/SKILL.md));
+  the extra players are driven by clicking into their Game views, so a multiplayer test needs either the creator at the
+  keyboard or checks the page logs on its own (each player's console). One player's log can't stand in for another's.
+- Before testing ownership, check that the players see each other in the same room on the same scene and script
+  revisions.
 - World state and XP refuse every call here, local multiplayer included, and no overflow forms on one computer
   ([local testing](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/multiplayer/local-testing.md)): test what
   a world shares across its instances in the app.

@@ -77,8 +77,7 @@ the log before restarting after a build.
 
 ## Save batches
 
-- Start each batch from a recoverable baseline. Commit with approval, keeping unrelated edits separate, since
-  Undo can merge several operations into one group.
+- Commit before each batch of edits: git is the safety net, since Undo can merge several operations into one group.
   Scripted edits still record Undo (`Undo.RecordObject`, `Undo.RegisterCreatedObjectUndo`, and on a prefab instance also
   `PrefabUtility.RecordPrefabInstancePropertyModifications`), or they can't be undone at all
   ([Undo](https://docs.unity3d.com/ScriptReference/Undo.html)).
@@ -104,10 +103,11 @@ no progress bar, so a stuck call looks like a quiet editor.
   `Scene.isDirty` are the same after it as before. Temporary probe objects it adds are removed in a `finally`, as below.
   A check that temporarily flips a model import's `isReadable` restores the original value and reimports in `finally`,
   even on failure; checking must not leave an import-setting diff.
-- **One editor call at a time, each finishing in seconds.** A timeout isn't cancellation. While the call may
-  still be pending, don't queue another editor command, even a read. Use the original command's identifiers to
-  check status only if that sends no new work to Unity. Otherwise wait for a completion signal or ask the creator
-  to check the editor for progress or a blocking dialog.
+- **One call at a time, each finishing in seconds.** Never send a call while one is pending: it queues behind the stuck
+  one. After a call times out, send nothing more, since it may still finish. Wait, confirm the editor answers with one
+  cheap read (a single object's name), then check whether the timed-out change applied before anything else: with
+  Creator Works, the original command's status from its returned identifiers; otherwise the affected state. Retry only
+  what did not apply.
 - **Before retrying**, establish that the original operation ended. Recheck the target, then compare the affected
   state with the baseline using a fresh read. A failed command may have applied part of the change. Retry only
   the part proven not to have applied. If completion or effects are unclear, report them as unknown and stop.
@@ -144,9 +144,8 @@ no progress bar, so a stuck call looks like a quiet editor.
   several minutes; run it in the background.
 - **The interactive editor is started by the user** (Hub or shortcut), never from the agent's shell: an editor launched
   there can't bake ([light-a-world](../light-a-world/SKILL.md), Settings live in code, has the diagnosis).
-- **Setup checklist**: review findings against the [installed SDK](../stay-current-with-the-sdk/SKILL.md) and its
-  [installation guide](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/getting-started/installation.md).
-  Check the installed implementation before calling it from code. Applying fixes isn't a read-only check.
+- **Setup checklist**: `BS.SDKEditor.Setup.ProjectSetup.FixAll()` / `.Evaluate(check)` are public, so they run from
+  `execute_code` in the open editor, or headless from a throwaway editor script via `-executeMethod` on a disposable copy.
 - **Build checklist from code** ([publish-a-world](../publish-a-world/SKILL.md) links the SDK checklist): run it after any scene
   change instead of waiting for the Builder.
 - **Edit the scene only outside Play mode**: changes made while playing are thrown away on stop.
@@ -161,9 +160,10 @@ no progress bar, so a stuck call looks like a quiet editor.
   input), lose a default set from code when the graph is loaded, so the node throws a missing-input error every frame
   or a list silently holds nulls. Feed those constants from an Invoke node (`Mathf.Min(x, cap)`,
   `String.Concat(text, "")`), whose parameters keep their defaults; ports the SDK's own nodes define keep theirs.
-- **Prefab previews without MCP**: the creator can inspect the prefab in Unity. For repeat checks on a disposable
-  copy, a reviewed editor command can render it with `PreviewRenderUtility` to PNGs plus a short report. Keep
-  rebuilding the prefab separate from checking it. Never let anything throw between
+- **No MCP? Let the editor run what you write**: an `[InitializeOnLoad]` builder that rebuilds its prefab when its
+  version number goes up runs on the next compile, and an editor script that polls for a request file (every few
+  seconds, no focus needed) can refresh the asset database and render the prefab with `PreviewRenderUtility` to PNGs
+  plus a short report, so an agent checks a change without the creator. Never let anything throw between
   `BeginStaticPreview` and `EndStaticPreview`: an exception there crashed the editor.
 - **Revert what the open editor has loaded only through the editor, or with it closed**: a `git checkout` of the occlusion
   data, a scene or imported assets makes Unity reload them on its next refresh, mid-frame, and occlusion data swapped
@@ -188,9 +188,10 @@ no progress bar, so a stuck call looks like a quiet editor.
 
 ## UnityMCP (MCP for Unity)
 
-- Check the installed version, transport and available tools against the
-  [provider's guide](https://github.com/CoplayDev/unity-mcp). Don't assume a default port or automatic start.
-- **Keep `execute_code` short.** Don't rely on a server timeout to interrupt code on Unity's main thread: a runaway loop
+- `com.coplaydev.unity-mcp`, pinned to a tag in the manifest; only works while the world's project is open in the editor,
+  which auto-starts its HTTP server on `127.0.0.1:8080`. Use the `unity-mcp-skill` skill. Telemetry is off via its pref.
+- **`execute_code` runs synchronously on Unity's main thread**, and the server's timeout (30 s per command by default
+  over HTTP, read in the [server's source](https://github.com/CoplayDev/unity-mcp)) can't preempt it: a runaway loop
   hangs the editor until it is killed. Never iterate a Transform while adding children to it (snapshot
   `foreach (Transform c in t)` into a list first). Use it directly for short steps; long work follows Keeping the editor
   responsive. `run_tests` with `get_test_job` is already a job you start and poll, and a world's own long tool is a

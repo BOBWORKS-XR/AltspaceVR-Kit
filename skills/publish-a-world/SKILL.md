@@ -44,9 +44,8 @@ worlds start Private; changing who can join is done on altvr.app and is the user
 - The Assets list shows only the first 20 files in reverse name order and has no next page: delete old files before
   uploading new ones that sort after them, or the old ones drop out of reach. Stay on the page until an upload's files
   are listed; leaving early drops the rest.
-- For a cached 404, follow [troubleshooting](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/reference/troubleshooting.md).
-  Wait for the upload to finish and compare the address the player requested with a fresh query (the kit's
-  `pageFile` adds a `visit` query). A fresh response doesn't tell you what that player loaded.
+- The host caches a missing file's 404 for a while (the SDK's [troubleshooting](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/reference/troubleshooting.md) page says how long; the page and script are never cached): check an upload only after it has finished, and with a query on the address (the kit's `pageFile` adds a `visit` one, so the game never reads a plain
+  address).
 - The [build checklist](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/building-in-unity/builder.md#the-build-checklist)
   is the source of truth before any build; fix blockers and account for each warning. For a call from code, read the installed SDK's method
   signature rather than copying one between versions. Run it on the saved world scene after every scene change or
@@ -57,20 +56,19 @@ worlds start Private; changing who can join is done on altvr.app and is the user
   disk stays right until then: restart Unity to reload it, and never commit a QualitySettings diff that drops the
   Mobile level. Toggling a Player Setting and saving assets count as that save, so after a build restart Unity before
   either, and before entering Play mode.
-- Save the intended scene just before building. Keep that revision and the project's quality settings for
-  comparison. Before saving again or restarting, check for unsaved changes and compare both files on disk.
-  Stop to review unexpected differences rather than saving over them or discarding them.
-- If a build stalls, check for a pending prompt. Expand the [Builder](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/building-in-unity/builder.md)
-  to see the full warning or confirmation. A timeout doesn't prove a prompt is open or authorise accepting it.
+- Save the scene immediately before starting a build. With unsaved changes (a bake leaves the scene dirty) the Builder
+  opens a modal save prompt that blocks the editor: every UnityMCP call then times out with "ping not answered", and
+  nothing moves until someone clicks it. The checklist itself takes a few seconds, so a build that has stalled longer than
+  that is waiting on a dialog. Even with the scene saved, Build & upload opens a confirmation (Build anyway when issues remain) that someone has to click. After a scene upload the app may keep its copy of the scene for a few minutes (the SDK's [publishing](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/building-in-unity/publishing.md) page): wait, then rejoin.
 - Before a build, every enabled light set to Baked must report itself baked (`Light.bakingOutput.isBaked`) in the scene
   as reopened from disk: one that doesn't ships as a live light on Quest. Right after a bake every light reads baked in
   memory even when the saved scene won't keep it. A light inside a prefab instance never keeps it (Bakery's lighting
   data doesn't reach it), so a prop lamp's Unity light stays switched off and its Bakery light alone bakes it.
   Rebuilding or recreating lights clears the marking too; rebake after.
-- Note the selected world's ID, slug, space URL and visibility before refreshing the list. If the sign-in
-  indicator disagrees with the available worlds, reopen just the Builder and have the creator verify the account.
-  Recheck the selection against the approved destination after any refresh or account change and at confirmation.
-  If missing, changed or unclear, stop and ask. Never substitute a world by name or list position.
+- Before confirming, check the selected world's ID, slug, space URL and current visibility, not only its name or what
+  was true on the last upload. If the destination or visibility has changed, stop and confirm it with the creator.
+- If the sign-in indicator disagrees with the available worlds, reopen just the Builder and have the creator
+  verify the account. Never substitute a world by name or list position.
 - Before a page upload, log the kit's optional `bundleStampReport("Assets/WebRoot/script.js")`
   (`altspacevr-kit/checks/bundle-stamp`): it names a bundle without the build banner and its stamp
   ([write-the-page-script](../write-the-page-script/SKILL.md) owns the banner). Without one, a copy of the old page a

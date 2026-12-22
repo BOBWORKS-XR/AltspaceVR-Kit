@@ -34,12 +34,11 @@ intact until the replacement passes the intended tests.
   [Visual Scripting](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/visual-scripting/overview.md) for
   supported scene events and nodes, or the page API when it actually supports the feature. Leave unsupported parts
   disabled or manual and say what's missing, rather than inventing a matching API.
-- Match [triggers](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/visual-scripting/triggers.md) by
-  what starts the action and who should receive it. Reject nodes the
-  [reference](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/visual-scripting/overview.md)
-  marks inactive even if the finder lists them.
-  For [shared behaviour](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/multiplayer/overview.md),
-  separate a one-shot effect from state a late joiner needs. Don't translate every network event into a broadcast.
+- Map each Udon event to the nearest event node by what starts it
+  ([Triggering Things](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/visual-scripting/triggers.md)): a
+  network event for something that happens becomes a one-shot, a synced variable for something that is becomes space
+  state, so a late joiner gets it. The node reference lists nodes that sit in the finder and do nothing; never port
+  onto one.
 - For a custom event, verify both sides: target, event name, argument count, order and types. Check that variables
   are declared in the right scope and initialized before the event. A guard inside the receiver does not prove a
   caller's arguments are valid.

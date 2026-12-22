@@ -50,20 +50,23 @@ Start in the intended project folder. You can check the files without a Unity br
 
 ## SDK docs and staying current
 
-- Read the resolved package's docs before relying on an API. For Quest, see the
-  [performance guide](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/reference/performance.md).
-  If a page is missing, look for the matching revision of the raw Markdown behind
-  [the public docs](https://altvr.app/docs/). Label cached or different revisions and check the page actually
-  covers the question.
-- At session start and before a build, check the world's daily SDK watch (`checks/sdk-watch.yml`, copied from the kit).
-  Check when it last reached the registry and which pin it compared. The issue lists changed pages and SDK names
-  to review. A registry comparison doesn't cover a local fork; a failed check leaves the latest release unknown.
-- Propose the update and its effect on this world. Only on the creator's yes, change the pin following the
-  [installation guide](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/getting-started/installation.md)
-  and [start-a-world](../start-a-world/SKILL.md). Review Setup changes first. Replacing a local, embedded or
-  forked package needs separate approval and a recoverable copy. Recheck scopes and resolved dependencies,
-  confirm a fresh compile, then repeat the [build checklist](../publish-a-world/SKILL.md) and
-  [Play-mode checks](../test-in-play-mode/SKILL.md).
+- The SDK ships its docs inside the package, matching the installed version:
+  `<world>/Library/PackageCache/com.sidequest.creator-sdk@*/Docs/` (start at `_sidebar.md`). Read the page before
+  using a component or API; don't guess `BS.*` names. `Docs/reference/performance.md` states what the app does on Quest.
+- Online copy: https://altvr.app/docs/ is a docsify shell over the `Docs/` folder of `SideQuestVR/BanterSDK`, so fetch the
+  raw Markdown, not the page.
+- At the start of a working session and before any build, check whether the world's pinned SDK is the newest: the
+  world's SDK watch (`checks/sdk-watch.yml`, copied from the kit) runs daily and keeps one issue open while a newer SDK
+  is out, listing the docs pages that changed and any SDK name the world or the kit uses that the new version drops.
+  Read the changed pages and tell the creator what changed and whether it affects the world. The online docs describe
+  the newest SDK, so a feature there may need an update first.
+- An SDK update is proposed, never silent: from the `sdk-watch` report (the issue its daily workflow keeps, or a hand
+  run of the workflow), propose it to the creator with what it changes. On their yes, bump this world's SDK pin (the
+  Setup panel's SDK version item updates it as Package Manager would, and replaces a copy in `Packages/` that never
+  updates:
+  [installation](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/getting-started/installation.md)), compare
+  the scoped registry's scopes with the installation page ([start-a-world](../start-a-world/SKILL.md)), run
+  `ProjectSetup.FixAll()`, the build checklist ([publish-a-world](../publish-a-world/SKILL.md)) and a Play-mode pass.
 - Every SDK update, docs change or pasted changelog gets read against the world: for every change that could make it
   better, tell the user what it would do there, whether a fix, a change, an addition or something we can
   remove (a workaround the SDK now covers). Say so even when the gain is small; the user decides what to take up.

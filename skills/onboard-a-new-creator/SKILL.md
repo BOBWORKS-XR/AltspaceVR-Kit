@@ -17,7 +17,6 @@ current install steps for the creator's system yourself; this skill holds only w
 ## Ask first
 
 - Their system, and which devices the world is for (assume Quest unless told otherwise).
-- Who will do the Unity steps: the creator by hand, or the agent through a Unity bridge (a connection to the editor)?
 - Which creation services they have accounts for (sound, 3D models, others); only those get set up.
 - Whether they would rather wire graphs than write code: the SDK's
   [Getting Started with Graphs](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/visual-scripting/getting-started.md)
@@ -35,12 +34,12 @@ it's needed. Ask once for the whole list, install only what the creator approves
 | Git | The world's history; installing the kit | a current release | `git --version` |
 | Node.js | The page script's build and checks; `npx --no altspacevr-kit-skills` | 22.18 or newer (the current LTS is best) | `node --version` |
 | Unity Hub and the Unity editor | The world itself | as [start-a-world](../start-a-world/SKILL.md) names it | the Hub lists that editor with both build modules |
+| A Unity bridge for the agent | The agent working in the editor | see [set-up-creation-services](../set-up-creation-services/SKILL.md) | the agent lists the open scene |
 
 **Per feature: install only when the world uses it**
 
 | Tool | Needed for | Version | Check |
 | --- | --- | --- | --- |
-| A Unity bridge | Direct editor control by the agent | see [set-up-creation-services](../set-up-creation-services/SKILL.md) | the agent confirms the intended project and scene |
 | uv | When the chosen bridge or its install guide requires it | a current release | `uv --version` |
 | Python and the kit's `tools/requirements.txt` | Generated sound (`sound.py`) and the Blender helpers | 3.11 or newer | `python -c "import numpy"` |
 | ffmpeg | Generated sound | a current release | `ffmpeg -version` |
@@ -76,10 +75,9 @@ place to start a new world.
 
 ## Services
 
-Follow [set-up-creation-services](../set-up-creation-services/SKILL.md) only for services the creator chose.
-Keep a working bridge and [check its target](../drive-unity-with-mcp/SKILL.md). Without one, use the project
-files and [installed SDK](../stay-current-with-the-sdk/SKILL.md) for questions they can answer. For each Unity
-step, give the creator the action and what to look for. Ask what they saw before marking it checked.
+Follow [set-up-creation-services](../set-up-creation-services/SKILL.md) for the chosen Unity bridge and other services.
+Keep an existing working bridge unless a required step needs a different capability. See
+[drive-unity-with-mcp](../drive-unity-with-mcp/SKILL.md) for the differences.
 
 ## Already have a world?
 
@@ -101,7 +99,7 @@ Report each applicable check as passed, failed or not tested. Say who checked it
 failure or gap. Skip optional tools the creator didn't choose.
 
 - Each required or chosen tool answers its check (use a fresh terminal for commands).
-- Confirm the project folder and open scene in Unity. If using a bridge, check its readout matches too.
+- With the world open in Unity, the agent reads the intended scene through the chosen editor bridge.
 - The SDK's Builder checklist runs on the saved scene ([publish-a-world](../publish-a-world/SKILL.md)).
 - The page-attribute and spawn-floor checks pass ([publish-a-world](../publish-a-world/SKILL.md)); the arrival point has a solid floor.
 - The kit's skills are in `.agents/skills/` and `.claude/skills/`, and the world's `AGENTS.md`, `CLAUDE.md` and

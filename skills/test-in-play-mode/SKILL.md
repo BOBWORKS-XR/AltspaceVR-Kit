@@ -36,11 +36,12 @@ metadata:
   Runner's command-line options, its results file read afterwards
   ([drive-unity-with-mcp](../drive-unity-with-mcp/SKILL.md), Headless Unity). The same tests run from the open editor
   while working, scoped to the area a change touched.
-- If the page stalls in the background, compare the frame count with the Game view focused and unfocused.
-  Keep it focused for a solo test or use the temporary background setting in
-  [drive-unity-with-mcp](../drive-unity-with-mcp/SKILL.md). Record the original value and restore it even if
-  the test fails. After a Builder build, follow [publish-a-world](../publish-a-world/SKILL.md) before restarting
-  Unity for Play mode. If frames still stall with the editor idle,
+- With the editor in the background, Play mode does not tick (`Time.frameCount` stays at 1) and the page never gets past
+  `bs-loaded`. Turn on Run In Background once from the SDK's Setup panel (`Creator SDK > Setup`) and leave it on: it
+  sticks in Player Settings (`runInBackground: 1` in `ProjectSettings.asset`), local multiplayer testing needs it too, and
+  it changes nothing in the built world. The page then wires up within a few seconds of entering Play mode; a shut door's
+  spill light switching off is a quick sign it ran. After a Builder build, restart Unity before Play mode, as
+  [publish-a-world](../publish-a-world/SKILL.md) says. If frames still stall with the editor idle,
   `EditorApplication.QueuePlayerLoopUpdate()` from `execute_code` advances them; anything time-based (sway, waves) needs
   the frames to move before it is judged.
 - One `QueuePlayerLoopUpdate` call per `execute_code` advances only a few dozen frames with the editor in the
@@ -49,6 +50,8 @@ metadata:
   check back.
 - The page refuses a scene stamped after the page was built ("this page was built for the scene that carries ..."): run
   the hook-ups, then Stamp Scene Build, then `npm run build`, in that order, every time.
+- A new page build restarts the run in the local room on its first load, wiping a seeded game. Play once to let the build
+  settle, stop, seed, and play again.
 - For feel-based mechanics, give the world a one-click playground editor menu item: enter Play mode, apply the required
   state or season, and put the player in the surface's middle with room to move. Hand-tuning there is faster and more
   reliable than noisy automated distance tests. Editor Play mode cannot steer mounts, so vehicle feel still needs the
@@ -96,13 +99,14 @@ metadata:
   through the SDK's `KitActions.Send(button, "card:action")`, since cards report through `OnChange`
   ([write-the-page-script](../write-the-page-script/SKILL.md)); a plain `UIKitButton` by sending `PointerDownEvent`,
   `PointerUpEvent` and `ClickEvent` to it. `BSScene.Click` on the panel's collider reaches neither.
-- Seed a game only in a disposable project copy with its own [local room](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/multiplayer/local-testing.md).
-  Before setup, note which settings and room files exist and back them up outside the copy. Let a new page
-  build load once before seeding, as its first run can reset the game. Stop Play and the relay before editing.
-  Seed values the page accepts, including current compatibility and a fresh host stamp, then play, act and
-  compare the page's state with what was saved.
-- After the test, even on failure, stop Play and the relay. Restore the original files byte for byte and remove
-  only files this test created. If someone else changed a file, keep both copies and stop rather than overwrite it.
+- The SDK's local multiplayer runs space state through a relay that saves each room as
+  `Library/SideQuestLocalMultiplayer/space-state/room-<id>.json`. With `"mode": "on"` in
+  `UserSettings/SideQuestLocalMultiplayer.json` a lone editor plays as the world's owner and host: stop Play, write a
+  game in progress into the file (keys are flattened paths such as `run.state.wave`, and the page's own validation
+  applies, so seed values it accepts), Play again, act, and read the file for what the page wrote. A key the page sets
+  to null keeps any old sub-keys in the file, but the page reads the null. Delete the settings file afterwards.
+  A seed also writes the current `game.compatibility` and `game.alive.at` set to now, then enters Play within two
+  minutes: an older stamp or a quiet host makes the page start a fresh game over it.
 - Test in the app whatever the SDK's [testing in Play mode](https://github.com/SideQuestVR/BanterSDK/blob/main/Docs/getting-started/testing-in-play-mode.md) page says Play mode doesn't do yet.
 - The console's plain format shows only the first line of a multi-line `Debug.Log`: a Play-mode probe that samples over
   time writes its lines to a file under `Temp/` and the file is read afterwards.
